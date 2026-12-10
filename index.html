@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Minta mesin pencari (Google, dll.) tidak menampilkan halaman ini di hasil pencarian -->
+<meta name="robots" content="noindex, nofollow">
+<title>Jumlah Pelanggan Per Perhentian</title>
+<!-- Library: Plotly (grafik) dan PapaParse (baca CSV) -->
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #1f2933; }
+  header { background: #0d2f66; color: #fff; padding: 16px 24px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; font-size: 13px; opacity: .8; }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px; }
+  .filters { display: flex; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+  .filters label { display: flex; flex-direction: column; font-size: 12px; color: #616e7c; gap: 4px; }
+  .filters select { font-size: 15px; padding: 8px 10px; border: 1px solid #cbd2d9; border-radius: 6px; background: #fff; min-width: 240px; }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: #fff; border-radius: 8px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .kpi .label { font-size: 12px; color: #616e7c; }
+  .kpi .value { font-size: 22px; font-weight: 600; margin-top: 4px; }
+  .kpi .sub { font-size: 12px; color: #616e7c; margin-top: 2px; }
+  #keterangan { margin-top: 8px; font-size: 13px; }
+  #keterangan h3 { font-size: 13px; margin: 0 0 6px; color: #616e7c; font-weight: 600; }
+  #keterangan .item { display: inline-flex; align-items: center; gap: 6px; margin: 0 18px 6px 0; }
+  #keterangan .warna { width: 22px; height: 10px; border-radius: 2px; display: inline-block; }
+  .kpi.in  { border-left: 4px solid #0d2f66; }
+  .kpi.out { border-left: 4px solid #910425; }
+  .card { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .controls { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .controls input[type=range] { flex: 1; accent-color: #0a5e48; }
+  .controls button { background: #0d2f66; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
+  #jam { font-size: 22px; font-weight: 600; min-width: 70px; text-align: center; }
+  #chart { height: 560px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Jumlah Pelanggan Per Perhentian</h1>
+  <p>Predicted numbers based on tap in and tap out, data not verified</p>
+</header>
+
+<main>
+  <div class="filters">
+    <label>Rute <select id="pilihRute"></select></label>
+    <label>Trip <select id="pilihTrip"></select></label>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi in"><div class="label">Total naik / In (jam ini)</div><div class="value" id="kpiIn">-</div></div>
+    <div class="kpi out"><div class="label">Total turun / Out (jam ini)</div><div class="value" id="kpiOut">-</div></div>
+    <div class="kpi"><div class="label">Halte tersibuk (jam ini)</div><div class="value" id="kpiTop">-</div></div>
+    <div class="kpi in"><div class="label">Jam tersibuk tap in (seharian)</div><div class="value" id="kpiPeakIn">-</div><div class="sub" id="kpiPeakInSub"></div></div>
+    <div class="kpi out"><div class="label">Jam tersibuk tap out (seharian)</div><div class="value" id="kpiPeakOut">-</div><div class="sub" id="kpiPeakOutSub"></div></div>
+  </div>
+
+  <div class="card">
+    <div class="controls">
+      <button id="play">▶ Play</button>
+      <span id="jam">--:--</span>
+      <input type="range" id="slider" min="0" max="0" value="0" step="1">
+    </div>
+    <div id="chart"></div>
+    <div id="keterangan"></div>
+  </div>
+</main>
+
+<script>
+// ===== 1. PENGATURAN =====
+// Ubah nama kolom di sini kalau nama kolom di CSV Anda berbeda
+const KOLOM_WAKTU  = "waktu";
+const KOLOM_RUTE   = "rute";
+const KOLOM_TRIP   = "trip";
+const KOLOM_URUTAN = "urutan";   // nomor urut halte di trip (opsional)
+const KOLOM_SEGMEN = "Perhentian";
+const KOLOM_NAIK   = "naik";     // jumlah penumpang naik (In)
+const KOLOM_TURUN  = "turun";    // jumlah penumpang turun (Out)
+
+// File keterangan stop_headsign dari GTFS (opsional; kalau tidak ada, tidak ditampilkan)
+const FILE_HEADSIGN = "headsign.csv";
+// Warna pita stop_headsign (dipakai bergantian)
+const WARNA_HEADSIGN = ["#0a5e48", "#b7791f", "#5b4b8a", "#2f7f9e", "#7a6a53", "#a3477d"];
+
+const WARNA_NAIK  = "#0d2f66";
+const WARNA_TURUN = "#910425";
+
+let semuaData = [];   // seluruh baris CSV
+let waktuList = [];   // daftar jam unik
+// Data untuk trip yang sedang dipilih:
+let segmenList = [], tabel = {}, skalaMax = 0;
+
+const elRute = document.getElementById("pilihRute");
+const elTrip = document.getElementById("pilihTrip");
+const slider = document.getElementById("slider");
+const fmt = v => v.toLocaleString("id-ID");
+
+// ===== 2. BACA DATA =====
+Papa.parse("data.csv", {
+  download: true, header: true, dynamicTyping: false, skipEmptyLines: true,
+  complete: (hasil) => {
+    semuaData = hasil.data.map(r => ({
+      waktu:  String(r[KOLOM_WAKTU]).trim(),
+      rute:   String(r[KOLOM_RUTE]).trim(),
+      trip:   String(r[KOLOM_TRIP]).trim(),
+      urutan: r[KOLOM_URUTAN] !== undefined ? Number(r[KOLOM_URUTAN]) : null,
+      segmen: String(r[KOLOM_SEGMEN]).trim(),
+      naik:   Number(r[KOLOM_NAIK])  || 0,
+      turun:  Number(r[KOLOM_TURUN]) || 0
+    }));
+    waktuList = [...new Set(semuaData.map(r => r.waktu))].sort();
+    slider.max = waktuList.length - 1;
+    bacaHeadsign();
+  },
+  error: () => alert("data.csv tidak terbaca. Kalau dibuka langsung dari komputer, jalankan lewat GitHub Pages atau 'python -m http.server'.")
+});
+
+// headsign.csv: kolom rute, trip, urutan, Perhentian, stop_headsign
+let headsignData = [];
+function bacaHeadsign() {
+  Papa.parse(FILE_HEADSIGN, {
+    download: true, header: true, skipEmptyLines: true,
+    complete: (h) => {
+      // Kalau file tidak ada, GitHub Pages mengirim halaman 404 (bukan CSV): abaikan
+      if ((h.meta.fields || []).includes("stop_headsign")) {
+        headsignData = h.data.map(r => ({
+          rute: String(r.rute).trim(), trip: String(r.trip).trim(),
+          urutan: r.urutan !== undefined && r.urutan !== "" ? Number(r.urutan) : null,
+          segmen: String(r[KOLOM_SEGMEN] ?? r.segmen ?? "").trim(), headsign: String(r.stop_headsign ?? "").trim()
+        }));
+      }
+      isiDropdownRute();
+    },
+    error: () => isiDropdownRute()
+  });
+}
+
+// ===== 3. FILTER BERTINGKAT: RUTE -> TRIP =====
+function isiDropdownRute() {
+  const ruteList = [...new Set(semuaData.map(r => r.rute))]
+    .sort((a, b) => a.localeCompare(b, "id", { numeric: true }));
+  elRute.innerHTML = ruteList.map(r => `<option value="${r}">${r}</option>`).join("");
+  isiDropdownTrip();
+}
+
+function isiDropdownTrip() {
+  const tripList = [...new Set(semuaData.filter(r => r.rute === elRute.value).map(r => r.trip))].sort();
+  elTrip.innerHTML = tripList.map(t => `<option value="${t}">${t}</option>`).join("");
+  siapkanTrip();
+}
+
+elRute.addEventListener("change", isiDropdownTrip);
+elTrip.addEventListener("change", siapkanTrip);
+
+// ===== 4. SIAPKAN DATA UNTUK TRIP YANG DIPILIH =====
+function siapkanTrip() {
+  const rows = semuaData.filter(r => r.rute === elRute.value && r.trip === elTrip.value);
+
+  // Urutan halte: pakai kolom 'urutan' kalau ada, kalau tidak pakai urutan muncul di CSV
+  const urut = {};
+  rows.forEach((r, i) => { if (!(r.segmen in urut)) urut[r.segmen] = (r.urutan ?? i); });
+  segmenList = Object.keys(urut).sort((a, b) => urut[a] - urut[b]);
+  const urutanAsli = {};
+  rows.forEach(r => { if (!(r.segmen in urutanAsli)) urutanAsli[r.segmen] = r.urutan; });
+
+  // tabel[waktu][segmen] = { naik, turun }
+  tabel = {}; skalaMax = 0;
+  rows.forEach(r => {
+    tabel[r.waktu] ??= {};
+    const sel = (tabel[r.waktu][r.segmen] ??= { naik: 0, turun: 0 });
+    sel.naik += r.naik; sel.turun += r.turun;
+    skalaMax = Math.max(skalaMax, sel.naik, sel.turun);
+  });
+
+  // Jam tersibuk tap in dan tap out untuk trip ini (seharian)
+  const puncak = (kolom) => {
+    let jam = "-", nilai = 0;
+    waktuList.forEach(w => {
+      const tot = Object.values(tabel[w] || {}).reduce((a, s) => a + s[kolom], 0);
+      if (tot > nilai) { nilai = tot; jam = w; }
+    });
+    return { jam, nilai };
+  };
+  const pIn = puncak("naik"), pOut = puncak("turun");
+  document.getElementById("kpiPeakIn").textContent = pIn.jam;
+  document.getElementById("kpiPeakInSub").textContent = pIn.nilai ? fmt(pIn.nilai) + " orang naik" : "";
+  document.getElementById("kpiPeakOut").textContent = pOut.jam;
+  document.getElementById("kpiPeakOutSub").textContent = pOut.nilai ? fmt(pOut.nilai) + " orang turun" : "";
+
+  siapkanHeadsign(urutanAsli);
+
+  gambar(+slider.value);
+}
+
+slider.addEventListener("input", () => gambar(+slider.value));
+
+// ===== STOP_HEADSIGN: kelompokkan halte berurutan yang headsign-nya sama =====
+let kelompokHeadsign = [];   // [{ headsign, awal, akhir, warna }] (awal/akhir = indeks halte)
+function siapkanHeadsign(urutanAsli) {
+  kelompokHeadsign = [];
+  const hs = headsignData.filter(h => h.rute === elRute.value && h.trip === elTrip.value);
+  if (!hs.length) { document.getElementById("keterangan").innerHTML = ""; return; }
+
+  // Cocokkan per halte: pakai 'urutan' dulu, kalau tidak ketemu pakai nama halte
+  const label = segmenList.map(s => {
+    const u = urutanAsli[s];
+    const cocok = hs.find(h => u != null && h.urutan === u) || hs.find(h => h.segmen === s);
+    return cocok ? cocok.headsign : "";
+  });
+
+  const warnaPer = {};
+  label.forEach((h, i) => {
+    if (!h) return;
+    const akhir = kelompokHeadsign[kelompokHeadsign.length - 1];
+    if (akhir && akhir.headsign === h && akhir.akhir === i - 1) { akhir.akhir = i; return; }
+    if (!(h in warnaPer)) warnaPer[h] = WARNA_HEADSIGN[Object.keys(warnaPer).length % WARNA_HEADSIGN.length];
+    kelompokHeadsign.push({ headsign: h, awal: i, akhir: i, warna: warnaPer[h] });
+  });
+
+  // Kotak keterangan di bawah grafik
+  document.getElementById("keterangan").innerHTML = "<h3>Keterangan stop_headsign</h3>" +
+    kelompokHeadsign.map(k =>
+      `<span class="item"><span class="warna" style="background:${k.warna}"></span>` +
+      `<b>${k.headsign}</b>&nbsp;: ${segmenList[k.awal]} → ${segmenList[k.akhir]}</span>`).join("");
+}
+
+// Garis bantu sumbu Y: angka bulat, ditampilkan positif di atas DAN di bawah nol
+function tickSimetris(maks) {
+  const kasar = maks / 5;   // sekitar 5 garis bantu di setiap sisi
+  const pangkat = Math.pow(10, Math.floor(Math.log10(kasar || 1)));
+  const step = [1, 2, 5, 10].map(k => k * pangkat).find(s => s >= kasar);
+  const vals = [];
+  for (let v = -Math.ceil(maks / step) * step; v <= maks; v += step) vals.push(v);
+  return { tickmode: "array", tickvals: vals, ticktext: vals.map(v => fmt(Math.abs(v))) };
+}
+
+// ===== 5. GAMBAR GRAFIK =====
+function gambar(i) {
+  const w = waktuList[i];
+  const sel = segmenList.map(s => (tabel[w] || {})[s] || { naik: 0, turun: 0 });
+  const naik  = sel.map(s => s.naik);
+  const turun = sel.map(s => s.turun);
+
+  const label = v => v > 0 ? fmt(v) : "";   // angka 0 tidak diberi label
+
+  const data = [
+    { // NAIK: batang ke atas
+      name: "Naik (In)", type: "bar", x: segmenList, y: naik,
+      marker: { color: WARNA_NAIK },
+      text: naik.map(label), textposition: "outside", cliponaxis: false,
+      textfont: { size: 12, color: WARNA_NAIK },
+      hovertemplate: "<b>%{x}</b><br>Naik: %{y} orang<extra></extra>"
+    },
+    { // TURUN: nilainya dibuat negatif supaya batang ke bawah
+      name: "Turun (Out)", type: "bar", x: segmenList, y: turun.map(v => -v),
+      customdata: turun,
+      marker: { color: WARNA_TURUN },
+      text: turun.map(label), textposition: "outside", cliponaxis: false,
+      textfont: { size: 12, color: WARNA_TURUN },
+      hovertemplate: "<b>%{x}</b><br>Turun: %{customdata} orang<extra></extra>"
+    }
+  ];
+
+  const batas = skalaMax * 1.18 || 1;
+
+  // Pita warna stop_headsign di atas grafik + garis putus-putus di titik pergantian
+  const shapes = [], annotations = [];
+  kelompokHeadsign.forEach((k, j) => {
+    shapes.push({ type: "rect", xref: "x", yref: "paper", x0: k.awal - 0.5, x1: k.akhir + 0.5,
+                  y0: 1.02, y1: 1.09, fillcolor: k.warna, line: { width: 0 } });
+    annotations.push({ xref: "x", yref: "paper", x: (k.awal + k.akhir) / 2, y: 1.055, yanchor: "middle",
+                       text: k.headsign, showarrow: false, font: { color: "#fff", size: 12 } });
+    if (j > 0) shapes.push({ type: "line", xref: "x", yref: "paper", x0: k.awal - 0.5, x1: k.awal - 0.5,
+                             y0: 0, y1: 1.09, line: { color: k.warna, width: 1.5, dash: "dash" } });
+  });
+  const layout = {
+    barmode: "relative",                 // naik & turun berbagi satu batang per halte
+    bargap: 0.25,
+    margin: { t: kelompokHeadsign.length ? 85 : 30, r: 10, b: 130, l: 60 },
+    legend: { orientation: "h", x: 0, y: kelompokHeadsign.length ? 1.18 : 1.08 },
+    shapes, annotations,
+    yaxis: { title: "Jumlah penumpang", range: [-batas, batas], gridcolor: "#e4e7eb",
+             zeroline: true, zerolinecolor: "#1f2933", zerolinewidth: 1.5,
+             ...tickSimetris(batas) },
+    xaxis: { tickangle: -45, type: "category" },
+    uniformtext: { mode: "show", minsize: 10 },
+    plot_bgcolor: "#fff", paper_bgcolor: "#fff"
+  };
+  Plotly.react("chart", data, layout, { responsive: true, displayModeBar: false });
+
+  // KPI
+  const totNaik = naik.reduce((a, b) => a + b, 0);
+  const totTurun = turun.reduce((a, b) => a + b, 0);
+  const sibuk = naik.map((v, k) => v + turun[k]);
+  const maxSibuk = Math.max(...sibuk);
+  document.getElementById("jam").textContent = w;
+  document.getElementById("kpiIn").textContent = fmt(totNaik);
+  document.getElementById("kpiOut").textContent = fmt(totTurun);
+  document.getElementById("kpiTop").textContent = maxSibuk > 0 ? segmenList[sibuk.indexOf(maxSibuk)] : "-";
+}
+
+// ===== 6. TOMBOL PLAY (animasi otomatis) =====
+let timer = null;
+document.getElementById("play").addEventListener("click", function () {
+  if (timer) { clearInterval(timer); timer = null; this.textContent = "▶ Play"; return; }
+  this.textContent = "⏸ Pause";
+  timer = setInterval(() => {
+    slider.value = (+slider.value + 1) % waktuList.length;
+    gambar(+slider.value);
+  }, 600);   // kecepatan animasi (milidetik)
+});
+</script>
+</body>
+</html>
