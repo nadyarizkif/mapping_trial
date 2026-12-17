@@ -269,6 +269,13 @@ function buatSlider(n, saatBerubah) {
 const slider1 = buatSlider(1, w => gambar1(w));
 const slider2 = buatSlider(2, j => gambar2(j));
 
+// Sumbu X berdasarkan POSISI (0, 1, 2, ...) dengan nama halte sebagai label.
+// Dengan begitu halte yang namanya sama (rute melingkar / dilewati 2x) tetap terpisah.
+function sumbuHalte(nama) {
+  return { type: "linear", tickmode: "array", tickvals: nama.map((_, i) => i), ticktext: nama,
+           range: [-0.5, nama.length - 0.5], tickangle: -45, showgrid: false, zeroline: false };
+}
+
 // Garis bantu sumbu Y dengan angka bulat
 function langkah(maks, jumlah) {
   const kasar = maks / jumlah;
@@ -284,27 +291,31 @@ function tickSimetris(maks) {    // positif di atas DAN di bawah nol
 // =====================================================================
 // 5. GRAFIK 1 — NAIK & TURUN
 // =====================================================================
-let g1 = { segmen: [], tabel: {}, total: {}, skalaJam: 0, skalaTotal: 0, headsign: [] };
+let g1 = { halte: [], tabel: {}, total: {}, skalaJam: 0, skalaTotal: 0, headsign: [] };
 
 function siapkanGrafik1() {
   const rows = data1.filter(r => r.rute === elRute.value && r.trip === elTrip.value);
 
-  // Urutan halte: pakai kolom 'urutan' kalau ada, kalau tidak pakai urutan muncul di CSV
-  const urut = {}, urutanAsli = {};
+  // Kunci halte = nomor 'urutan' (kalau ada), BUKAN nama halte, supaya halte yang
+  // dilewati 2x atau halte awal = akhir (rute melingkar) tetap jadi titik terpisah.
+  const kunciDari = r => (r.urutan != null && !isNaN(r.urutan)) ? "u" + r.urutan : "n" + r.segmen;
+  const info = {};
   rows.forEach((r, i) => {
-    if (!(r.segmen in urut)) { urut[r.segmen] = (r.urutan ?? i); urutanAsli[r.segmen] = r.urutan; }
+    const k = kunciDari(r);
+    if (!(k in info)) info[k] = { kunci: k, nama: r.segmen, urutan: r.urutan, pos: r.urutan ?? i };
   });
-  const segmen = Object.keys(urut).sort((a, b) => urut[a] - urut[b]);
+  const halte = Object.values(info).sort((a, b) => a.pos - b.pos);
 
-  // tabel[waktu][halte] = {naik, turun};  total[halte] = jumlah semua jam
+  // tabel[waktu][kunci] = {naik, turun};  total[kunci] = jumlah semua jam
   const tabel = {}, total = {};
   let skalaJam = 0;
   rows.forEach(r => {
+    const k = kunciDari(r);
     tabel[r.waktu] ??= {};
-    const s = (tabel[r.waktu][r.segmen] ??= { naik: 0, turun: 0 });
+    const s = (tabel[r.waktu][k] ??= { naik: 0, turun: 0 });
     s.naik += r.naik; s.turun += r.turun;
     skalaJam = Math.max(skalaJam, s.naik, s.turun);
-    const t = (total[r.segmen] ??= { naik: 0, turun: 0 });
+    const t = (total[k] ??= { naik: 0, turun: 0 });
     t.naik += r.naik; t.turun += r.turun;
   });
   const skalaTotal = Math.max(0, ...Object.values(total).flatMap(t => [t.naik, t.turun]));
@@ -334,28 +345,29 @@ function siapkanGrafik1() {
   $("kpiPeakOut").textContent = pOut.jam;
   $("kpiPeakOutSub").textContent = pOut.nilai ? fmt(pOut.nilai) + " orang turun" : "";
 
-  g1 = { segmen, tabel, total, puncak: perPuncak, skalaJam, skalaTotal, headsign: kelompokkanHeadsign(segmen, urutanAsli) };
+  g1 = { halte, tabel, total, puncak: perPuncak, skalaJam, skalaTotal, headsign: kelompokkanHeadsign(halte) };
   gambar1(slider1.sekarang());
 }
 
 function gambar1(w) {
   const semua = (w === TOTAL), diPuncak = !!PUNCAK[w];
   const sumber = semua ? g1.total : diPuncak ? (g1.puncak[w] || {}) : (g1.tabel[w] || {});
-  const sel = g1.segmen.map(s => sumber[s] || { naik: 0, turun: 0 });
+  const sel = g1.halte.map(h => sumber[h.kunci] || { naik: 0, turun: 0 });
+  const nama = g1.halte.map(h => h.nama), posisi = nama.map((_, i) => i);
   const naik = sel.map(s => s.naik), turun = sel.map(s => s.turun);
   const label = v => v > 0 ? fmt(v) : "";   // angka 0 tidak diberi label
 
   const data = [
-    { name: "Naik (In)", type: "bar", x: g1.segmen, y: naik,
+    { name: "Naik (In)", type: "bar", x: posisi, y: naik, customdata: nama,
       marker: { color: WARNA_NAIK },
       text: naik.map(label), textposition: "outside", cliponaxis: false,
       textfont: { size: 12, color: WARNA_NAIK },
-      hovertemplate: "<b>%{x}</b><br>Naik: %{y:,} orang<extra></extra>" },
-    { name: "Turun (Out)", type: "bar", x: g1.segmen, y: turun.map(v => -v),   // negatif = ke bawah
-      customdata: turun, marker: { color: WARNA_TURUN },
+      hovertemplate: "<b>%{customdata}</b><br>Naik: %{y:,} orang<extra></extra>" },
+    { name: "Turun (Out)", type: "bar", x: posisi, y: turun.map(v => -v),   // negatif = ke bawah
+      customdata: turun.map((v, i) => [nama[i], v]), marker: { color: WARNA_TURUN },
       text: turun.map(label), textposition: "outside", cliponaxis: false,
       textfont: { size: 12, color: WARNA_TURUN },
-      hovertemplate: "<b>%{x}</b><br>Turun: %{customdata:,} orang<extra></extra>" }
+      hovertemplate: "<b>%{customdata[0]}</b><br>Turun: %{customdata[1]:,} orang<extra></extra>" }
   ];
 
   // Per jam: skala tetap supaya perubahan terlihat saat slider digeser.
@@ -372,7 +384,7 @@ function gambar1(w) {
     shapes, annotations,
     yaxis: { title: "Jumlah penumpang", range: [-batas, batas], gridcolor: "#e4e7eb",
              zeroline: true, zerolinecolor: "#1f2933", zerolinewidth: 1.5, ...tickSimetris(batas) },
-    xaxis: { tickangle: -45, type: "category" },
+    xaxis: sumbuHalte(nama),
     uniformtext: { mode: "show", minsize: 10 },
     separators: ",.",
     plot_bgcolor: "#fff", paper_bgcolor: "#fff"
@@ -383,17 +395,17 @@ function gambar1(w) {
   document.querySelectorAll(".periode1").forEach(e => e.textContent = semua ? "semua jam" : diPuncak ? namaPeriode(w) : "jam " + w);
   $("kpiIn").textContent = fmt(naik.reduce((a, b) => a + b, 0));
   $("kpiOut").textContent = fmt(turun.reduce((a, b) => a + b, 0));
-  $("kpiTop").textContent = maxSibuk > 0 ? g1.segmen[sibuk.indexOf(maxSibuk)] : "-";
+  $("kpiTop").textContent = maxSibuk > 0 ? nama[sibuk.indexOf(maxSibuk)] : "-";
 }
 
 // ----- stop_headsign: kelompokkan halte berurutan yang headsign-nya sama -----
-function kelompokkanHeadsign(segmen, urutanAsli) {
+function kelompokkanHeadsign(halte) {
   const hs = headsignData.filter(h => h.rute === elRute.value && h.trip === elTrip.value);
   const kelompok = [];
   if (hs.length) {
-    const label = segmen.map(s => {
-      const u = urutanAsli[s];
-      const cocok = hs.find(h => u != null && h.urutan === u) || hs.find(h => h.segmen === s);
+    const label = halte.map(t => {
+      const u = t.urutan;
+      const cocok = hs.find(h => u != null && h.urutan === u) || hs.find(h => h.segmen === t.nama);
       return cocok ? cocok.headsign : "";
     });
     const warnaPer = {};
@@ -407,7 +419,7 @@ function kelompokkanHeadsign(segmen, urutanAsli) {
   }
   $("keterangan").innerHTML = kelompok.length ? "<h3>Keterangan stop_headsign</h3>" +
     kelompok.map(k => `<span class="item"><span class="warna" style="background:${k.warna}"></span>` +
-      `<b>${k.headsign}</b>&nbsp;: ${segmen[k.awal]} → ${segmen[k.akhir]}</span>`).join("") : "";
+      `<b>${k.headsign}</b>&nbsp;: ${halte[k.awal].nama} → ${halte[k.akhir].nama}</span>`).join("") : "";
   return kelompok;
 }
 function pitaHeadsign(kelompok) {
@@ -530,7 +542,7 @@ function gambar2(periode) {
   const iMaks = nilai.indexOf(maks);
 
   const data = [{
-    type: "scatter", mode: "lines", x: halte, y: y, line: { shape: "hv", color: WARNA_LOAD, width: 2.5 },
+    type: "scatter", mode: "lines", x: halte.map((_, i) => i), y: y, line: { shape: "hv", color: WARNA_LOAD, width: 2.5 },
     fill: "tozeroy", fillcolor: "rgba(10,94,72,0.18)", customdata: namaSeg,
     name: "Jumlah penumpang di dalam bus",
     hovertemplate: "<b>%{customdata}</b><br>%{y:,.0f} orang<extra></extra>"
@@ -554,8 +566,8 @@ function gambar2(periode) {
     annotations, shapes,
     yaxis: { title: "Jumlah penumpang di dalam bus", range: [0, batas], gridcolor: "#e4e7eb",
              dtick: langkah(batas, 5), tickformat: ",d" },
-    // range -0.5 .. n-0.5 supaya posisi halte sejajar dengan grafik 1 di atasnya
-    xaxis: { tickangle: -45, type: "category", range: [-0.5, halte.length - 0.5] },
+    // posisi 0..n-1, range -0.5 .. n-0.5: sejajar dengan grafik 1 di atasnya
+    xaxis: sumbuHalte(halte),
     separators: ",.",
     plot_bgcolor: "#fff", paper_bgcolor: "#fff"
   }, { responsive: true, displayModeBar: false });
