@@ -41,11 +41,11 @@
   .kpi ol li b { font-weight: 600; }
   .kpi ol li span { color: #616e7c; }
   #chart1 { height: 560px; }
-  #chart2 { height: 460px; }
-  #keterangan { margin-top: 8px; font-size: 13px; }
-  #keterangan h3 { font-size: 13px; margin: 0 0 6px; color: #616e7c; font-weight: 600; }
-  #keterangan .item { display: inline-flex; align-items: center; gap: 6px; margin: 0 18px 6px 0; }
-  #keterangan .warna { width: 22px; height: 10px; border-radius: 2px; display: inline-block; }
+  #chart2 { height: 560px; }
+  .keterangan { margin-top: 8px; font-size: 13px; }
+  .keterangan h3 { font-size: 13px; margin: 0 0 6px; color: #616e7c; font-weight: 600; }
+  .keterangan .item { display: inline-flex; align-items: center; gap: 6px; margin: 0 18px 6px 0; }
+  .keterangan .warna { width: 22px; height: 10px; border-radius: 2px; display: inline-block; }
 </style>
 </head>
 <body>
@@ -80,7 +80,7 @@
         <input type="range" id="slider1" min="0" max="0" value="0" step="1">
       </div>
       <div id="chart1"></div>
-      <div id="keterangan"></div>
+      <div id="keterangan" class="keterangan"></div>
     </div>
   </section>
 
@@ -103,6 +103,7 @@
         <input type="range" id="slider2" min="0" max="0" value="0" step="1">
       </div>
       <div id="chart2"></div>
+      <div id="keterangan2" class="keterangan"></div>
     </div>
   </section>
 </main>
@@ -345,7 +346,7 @@ function siapkanGrafik1() {
   $("kpiPeakOut").textContent = pOut.jam;
   $("kpiPeakOutSub").textContent = pOut.nilai ? fmt(pOut.nilai) + " orang turun" : "";
 
-  g1 = { halte, tabel, total, puncak: perPuncak, skalaJam, skalaTotal, headsign: kelompokkanHeadsign(halte) };
+  g1 = { halte, tabel, total, puncak: perPuncak, skalaJam, skalaTotal, headsign: kelompokkanHeadsign(halte, "keterangan") };
   gambar1(slider1.sekarang());
 }
 
@@ -399,13 +400,17 @@ function gambar1(w) {
 }
 
 // ----- stop_headsign: kelompokkan halte berurutan yang headsign-nya sama -----
-function kelompokkanHeadsign(halte) {
+// halte = [{ nama, urutan }] berurutan; idKotak = tempat menulis keterangan
+function kelompokkanHeadsign(halte, idKotak) {
   const hs = headsignData.filter(h => h.rute === elRute.value && h.trip === elTrip.value);
   const kelompok = [];
   if (hs.length) {
     const label = halte.map(t => {
       const u = t.urutan;
-      const cocok = hs.find(h => u != null && h.urutan === u) || hs.find(h => h.segmen === t.nama);
+      // Cocokkan: urutan + nama dulu, lalu nama saja, lalu urutan saja
+      const cocok = hs.find(h => u != null && h.urutan === u && h.segmen === t.nama)
+                 || hs.find(h => h.segmen === t.nama)
+                 || hs.find(h => u != null && h.urutan === u);
       return cocok ? cocok.headsign : "";
     });
     const warnaPer = {};
@@ -417,7 +422,7 @@ function kelompokkanHeadsign(halte) {
       kelompok.push({ headsign: h, awal: i, akhir: i, warna: warnaPer[h] });
     });
   }
-  $("keterangan").innerHTML = kelompok.length ? "<h3>Keterangan stop_headsign</h3>" +
+  $(idKotak).innerHTML = kelompok.length ? "<h3>Keterangan stop_headsign</h3>" +
     kelompok.map(k => `<span class="item"><span class="warna" style="background:${k.warna}"></span>` +
       `<b>${k.headsign}</b>&nbsp;: ${halte[k.awal].nama} → ${halte[k.akhir].nama}</span>`).join("") : "";
   return kelompok;
@@ -464,7 +469,7 @@ const jamDalam = (k, daftarJam) => daftarJam.filter(j => {
 
 function siapkanGrafik2() {
   const rows = dataLoad.filter(r => r.rute === elRute.value && r.trip === elTrip.value);
-  if (!rows.length) { g2 = null; gambar2(slider2.sekarang()); return; }
+  if (!rows.length) { g2 = null; $("keterangan2").innerHTML = ""; gambar2(slider2.sekarang()); return; }
 
   // Daftar segmen berurutan menurut stop_sequence
   const segMap = {};
@@ -485,6 +490,11 @@ function siapkanGrafik2() {
       Object.entries(tabel[j]).forEach(([u, v]) => puncak[k][u] = (puncak[k][u] || 0) + v));
   });
   g2 = { segmen, tabel, total, puncak };
+
+  // Keterangan stop_headsign: halte ke-1, ke-2, ... (urutan = posisi, sama seperti headsign.csv)
+  const daftarHalte = [...segmen.map((s, i) => ({ nama: s.dari, urutan: i + 1 })),
+                       { nama: segmen[segmen.length - 1].ke, urutan: segmen.length + 1 }];
+  g2.headsign = kelompokkanHeadsign(daftarHalte, "keterangan2");
 
   // Jam terpadat seharian (segmen dengan load tertinggi di satu jam)
   let maksJam = 0, jamPuncak = "-", segPuncak = null;
@@ -556,13 +566,17 @@ function gambar2(periode) {
   // Segmen terpadat diberi latar sedikit lebih gelap
   const shapes = maks > 0 ? [{ type: "rect", xref: "x", yref: "paper", x0: iMaks, x1: iMaks + 1, y0: 0, y1: 1,
                               fillcolor: "rgba(10,94,72,0.10)", line: { width: 0 }, layer: "below" }] : [];
+  // Pita stop_headsign di atas grafik (sama seperti grafik 1)
+  const pita = pitaHeadsign(g2.headsign);
+  shapes.push(...pita.shapes); annotations.push(...pita.annotations);
+  const adaPita = g2.headsign.length > 0;
 
   // Per jam: skala tetap supaya naik-turun terlihat saat slider digeser.
   // Semua jam / puncak: skala mengikuti datanya sendiri.
   const batas = (perJam ? g2.skalaJam : maks) * 1.15 || 1;
   Plotly.react("chart2", data, {
-    margin: { t: 30, r: 10, b: 130, l: 60 }, showlegend: true,
-    legend: { orientation: "h", x: 0, y: 1.1 },
+    margin: { t: adaPita ? 85 : 30, r: 10, b: 130, l: 60 }, showlegend: true,
+    legend: { orientation: "h", x: 0, y: adaPita ? 1.18 : 1.1 },
     annotations, shapes,
     yaxis: { title: "Jumlah penumpang di dalam bus", range: [0, batas], gridcolor: "#e4e7eb",
              dtick: langkah(batas, 5), tickformat: ",d" },
