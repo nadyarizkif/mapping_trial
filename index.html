@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- Minta mesin pencari (Google, dll.) tidak menampilkan halaman ini di hasil pencarian -->
 <meta name="robots" content="noindex, nofollow">
-<title>Jumlah Pelanggan Per Perhentian</title>
+<title>Dari mana kemana</title>
 <!-- Library: Plotly (grafik) dan PapaParse (baca CSV) -->
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
@@ -50,8 +50,8 @@
 </head>
 <body>
 <header>
-  <h1>Jumlah Pelanggan Per Perhentian</h1>
-  <p>Predicted numbers based on tap in and tap out, data not verified</p>
+  <h1>Dari mana kemana</h1>
+  <p>Loosely estimated numbers, data not verified</p>
 </header>
 
 <main>
@@ -272,6 +272,12 @@ const slider2 = buatSlider(2, j => gambar2(j));
 
 // Sumbu X berdasarkan POSISI (0, 1, 2, ...) dengan nama halte sebagai label.
 // Dengan begitu halte yang namanya sama (rute melingkar / dilewati 2x) tetap terpisah.
+// Ruang bawah grafik menyesuaikan nama halte terpanjang (label miring 45°)
+function ruangBawah(nama) {
+  const terpanjang = Math.max(0, ...nama.map(n => n.length));
+  return Math.min(240, Math.max(110, Math.round(terpanjang * 5.6 + 30)));
+}
+
 function sumbuHalte(nama) {
   return { type: "linear", tickmode: "array", tickvals: nama.map((_, i) => i), ticktext: nama,
            range: [-0.5, nama.length - 0.5], tickangle: -45, showgrid: false, zeroline: false };
@@ -375,13 +381,14 @@ function gambar1(w) {
   // Semua jam / puncak: skala mengikuti datanya sendiri.
   const skalaIni = Math.max(0, ...naik, ...turun);
   const batas = (semua ? g1.skalaTotal : diPuncak ? skalaIni : g1.skalaJam) * 1.18 || 1;
-  const { shapes, annotations } = pitaHeadsign(g1.headsign);
+  const bawah1 = ruangBawah(nama);
+  const { shapes, annotations, legendY } = pitaHeadsign(g1.headsign, "chart1", g1.halte.length, bawah1);
   const adaPita = g1.headsign.length > 0;
 
   Plotly.react("chart1", data, {
     barmode: "relative", bargap: 0.25,
-    margin: { t: adaPita ? 85 : 30, r: 10, b: 130, l: 60 },
-    legend: { orientation: "h", x: 0, y: adaPita ? 1.18 : 1.08 },
+    margin: { t: adaPita ? 85 : 30, r: 10, b: bawah1, l: 60 },
+    legend: { orientation: "h", x: 0, y: adaPita ? legendY : 1.08, yanchor: "bottom" },
     shapes, annotations,
     yaxis: { title: "Jumlah penumpang", range: [-batas, batas], gridcolor: "#e4e7eb",
              zeroline: true, zerolinecolor: "#1f2933", zerolinewidth: 1.5, ...tickSimetris(batas) },
@@ -405,13 +412,18 @@ function kelompokkanHeadsign(halte, idKotak) {
   const hs = headsignData.filter(h => h.rute === elRute.value && h.trip === elTrip.value);
   const kelompok = [];
   if (hs.length) {
+    // Cocokkan halte SESUAI URUTAN PERJALANAN: setiap halte dicari mulai dari posisi
+    // setelah halte sebelumnya yang sudah cocok. Jadi pada rute melingkar, "Cawang" yang
+    // kedua (arah pulang) mendapat headsign arah pulang, bukan headsign "Cawang" yang pertama.
+    const hsUrut = hs.slice().sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0));
+    let posisi = 0;
     const label = halte.map(t => {
-      const u = t.urutan;
-      // Cocokkan: urutan + nama dulu, lalu nama saja, lalu urutan saja
-      const cocok = hs.find(h => u != null && h.urutan === u && h.segmen === t.nama)
-                 || hs.find(h => h.segmen === t.nama)
-                 || hs.find(h => u != null && h.urutan === u);
-      return cocok ? cocok.headsign : "";
+      let j = -1;
+      for (let k = posisi; k < hsUrut.length; k++) if (hsUrut[k].segmen === t.nama) { j = k; break; }
+      if (j >= 0) { posisi = j + 1; return hsUrut[j].headsign; }
+      // Nama tidak ditemukan di depan: coba nomor urut, kalau ada
+      const c = t.urutan != null ? hsUrut.find(h => h.urutan === t.urutan) : null;
+      return c ? c.headsign : "";
     });
     const warnaPer = {};
     label.forEach((h, i) => {
@@ -427,17 +439,26 @@ function kelompokkanHeadsign(halte, idKotak) {
       `<b>${k.headsign}</b>&nbsp;: ${halte[k.awal].nama} → ${halte[k.akhir].nama}</span>`).join("") : "";
   return kelompok;
 }
-function pitaHeadsign(kelompok) {
+// Pita dibuat dalam ukuran piksel tetap (tinggi 24 px, 6 px di atas area grafik),
+// jadi tebalnya sama walaupun tinggi area grafik berubah.
+function pitaHeadsign(kelompok, idGrafik, jumlahHalte, ruangBawahPx) {
   const shapes = [], annotations = [];
+  const tinggiPlot = Math.max(150, ($(idGrafik).clientHeight || 560) - 85 - ruangBawahPx);
+  const px = v => v / tinggiPlot;
+  const y0 = 1 + px(6), y1 = y0 + px(24), yTengah = (y0 + y1) / 2;
+  const lebarPerHalte = (($(idGrafik).clientWidth || 1000) - 70) / Math.max(jumlahHalte, 1);
   kelompok.forEach((k, j) => {
+    const muat = (k.akhir - k.awal + 1) * lebarPerHalte > k.headsign.length * 7 + 10;
     shapes.push({ type: "rect", xref: "x", yref: "paper", x0: k.awal - 0.5, x1: k.akhir + 0.5,
-                  y0: 1.02, y1: 1.09, fillcolor: k.warna, line: { width: 0 } });
-    annotations.push({ xref: "x", yref: "paper", x: (k.awal + k.akhir) / 2, y: 1.055, yanchor: "middle",
-                       text: k.headsign, showarrow: false, font: { color: "#fff", size: 12 } });
+                  y0, y1, fillcolor: k.warna, line: { width: 0 } });
+    annotations.push({ xref: "x", yref: "paper", x: (k.awal + k.akhir) / 2, y: yTengah, yanchor: "middle",
+                       text: muat ? k.headsign : "", hovertext: k.headsign,
+                       showarrow: false, font: { color: "#fff", size: 12 } });
     if (j > 0) shapes.push({ type: "line", xref: "x", yref: "paper", x0: k.awal - 0.5, x1: k.awal - 0.5,
-                             y0: 0, y1: 1.09, line: { color: k.warna, width: 1.5, dash: "dash" } });
+                             y0: 0, y1, line: { color: k.warna, width: 1.5, dash: "dash" } });
   });
-  return { shapes, annotations };
+  // posisi legenda: tepat di atas pita
+  return { shapes, annotations, legendY: y1 + px(26) };
 }
 
 // =====================================================================
@@ -567,7 +588,8 @@ function gambar2(periode) {
   const shapes = maks > 0 ? [{ type: "rect", xref: "x", yref: "paper", x0: iMaks, x1: iMaks + 1, y0: 0, y1: 1,
                               fillcolor: "rgba(10,94,72,0.10)", line: { width: 0 }, layer: "below" }] : [];
   // Pita stop_headsign di atas grafik (sama seperti grafik 1)
-  const pita = pitaHeadsign(g2.headsign);
+  const bawah2 = ruangBawah(halte);
+  const pita = pitaHeadsign(g2.headsign, "chart2", halte.length, bawah2);
   shapes.push(...pita.shapes); annotations.push(...pita.annotations);
   const adaPita = g2.headsign.length > 0;
 
@@ -575,8 +597,8 @@ function gambar2(periode) {
   // Semua jam / puncak: skala mengikuti datanya sendiri.
   const batas = (perJam ? g2.skalaJam : maks) * 1.15 || 1;
   Plotly.react("chart2", data, {
-    margin: { t: adaPita ? 85 : 30, r: 10, b: 130, l: 60 }, showlegend: true,
-    legend: { orientation: "h", x: 0, y: adaPita ? 1.18 : 1.1 },
+    margin: { t: adaPita ? 85 : 30, r: 10, b: bawah2, l: 60 }, showlegend: true,
+    legend: { orientation: "h", x: 0, y: adaPita ? pita.legendY : 1.1, yanchor: "bottom" },
     annotations, shapes,
     yaxis: { title: "Jumlah penumpang di dalam bus", range: [0, batas], gridcolor: "#e4e7eb",
              dtick: langkah(batas, 5), tickformat: ",d" },
@@ -589,6 +611,7 @@ function gambar2(periode) {
   $("kpiSegmen").textContent = maks > 0 ? namaSeg[iMaks] : "-";
   $("kpiSegmenSub").textContent = maks > 0 ? fmt(maks) + " orang" : "";
 }
+
 </script>
 </body>
 </html>
