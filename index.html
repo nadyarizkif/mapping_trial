@@ -48,6 +48,14 @@
   .kpi ol li span { color: #616e7c; }
   #chart1 { height: 560px; }
   #chart2 { height: 560px; }
+  #chart3 { height: 560px; }
+  .kpi.lf { border-left: 4px solid #0d2f66; }
+  .kpi.lft { border-left: 4px solid #d9480f; }
+  .kpi.lfx { border-left: 4px solid #910425; }
+  .saklar { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: #616e7c; }
+  .controls .saklar button { background: #fff; border: 1px solid #cbd2d9; color: #616e7c; padding: 6px 12px; font-size: 13px; }
+  .controls .saklar button.nyala-rute  { background: #0d2f66; border-color: #0d2f66; color: #fff; }
+  .controls .saklar button.nyala-total { background: #d9480f; border-color: #d9480f; color: #fff; }
   .keterangan { margin-top: 8px; font-size: 13px; }
   .keterangan h3 { font-size: 13px; margin: 0 0 6px; color: #616e7c; font-weight: 600; }
   .keterangan .item { display: inline-flex; align-items: center; gap: 6px; margin: 0 18px 6px 0; }
@@ -57,7 +65,7 @@
 <body>
 <header>
   <div class="header-isi">
-    <h1>Dari mana kemana? <span class="ket">- Loosely estimated numbers, data not verified</span></h1>
+    <h1>Dari mana kemana <span class="ket">- Loosely estimated numbers, data not verified</span></h1>
     <div class="filters">
       <label>Rute <select id="pilihRute"></select></label>
       <label>Trip <select id="pilihTrip"></select></label>
@@ -112,6 +120,33 @@
       <div id="keterangan2" class="keterangan"></div>
     </div>
   </section>
+
+  <!-- ================= GRAFIK 3: LOAD FACTOR (%) ================= -->
+  <section>
+    <h2>3. Load factor per segmen <span>(% penumpang terhadap kapasitas bus, per jam)</span></h2>
+    <div class="kpis dua">
+      <div class="kpi lf"><div class="label">Segmen paling penuh: rute ini (<span class="periode3">semua jam</span>)</div><div class="value" id="kpiLfRute">-</div><div class="sub" id="kpiLfRuteSub"></div></div>
+      <div class="kpi lft"><div class="label">Segmen paling penuh: total semua rute (<span class="periode3">semua jam</span>)</div><div class="value" id="kpiLfTotal">-</div><div class="sub" id="kpiLfTotalSub"></div></div>
+      <div class="kpi lfx"><div class="label">Segmen di atas 100% kapasitas (<span class="periode3">semua jam</span>)</div><div class="value" id="kpiLfLebih">-</div><div class="sub" id="kpiLfLebihSub"></div></div>
+      <div class="kpi lf"><div class="label">Jam paling penuh: rute ini (seharian)</div><div class="value" id="kpiLfJam">-</div><div class="sub" id="kpiLfJamSub"></div></div>
+    </div>
+    <div class="card">
+      <div class="controls">
+        <button id="play3">▶ Play</button>
+        <button id="total3" class="kedua">Semua jam</button>
+        <button id="btnPagi3" class="kedua">Puncak pagi</button>
+        <button id="btnSore3" class="kedua">Puncak sore</button>
+        <span class="jam" id="jam3">Semua jam</span>
+        <input type="range" id="slider3" min="0" max="0" value="0" step="1">
+        <span class="saklar">Tampilkan:
+          <button id="tampilRute" class="nyala-rute">Rute ini</button>
+          <button id="tampilTotal" class="nyala-total">Total semua rute</button>
+        </span>
+      </div>
+      <div id="chart3"></div>
+      <div id="keterangan3" class="keterangan"></div>
+    </div>
+  </section>
 </main>
 
 <script>
@@ -137,6 +172,34 @@ const LOAD_URUTAN       = "stop_sequence";
 const LOAD_HALTE        = "stop_name";
 const LOAD_HALTE_BERIKUT= "next_stop_name";
 const LOAD_NILAI        = "load";
+
+// File 4: load factor (%) per segmen per jam
+const FILE_LF          = "Data_LF.csv";
+const LF_RUTE          = "route_id";          // harus sama isinya dengan kolom 'rute' di File 1
+const LF_TRIP          = "trip_short_name";   // harus sama isinya dengan kolom 'trip' di File 1
+const LF_JAM           = "hour";
+const LF_URUTAN        = "stop_sequence";
+const LF_HALTE_ID      = "stop_id";
+const LF_BERIKUT_ID    = "next_stop";
+const LF_HALTE         = "stop_name";
+const LF_HALTE_BERIKUT = "next_stop_name";
+const LF_LOAD          = "load";              // penumpang rute ini
+const LF_KAPASITAS     = "capacity";          // kapasitas bus rute ini
+const LF_BUS           = "n_bus";
+const LF_LOAD_TOTAL    = "load_total";        // penumpang semua rute di segmen itu
+const LF_KAP_TOTAL     = "capacity_total";    // kapasitas semua rute di segmen itu
+const LF_BUS_TOTAL     = "n_bus_total";
+const LF_PERSEN_RUTE   = "% Segmen Load - Route";   // cadangan kalau kolom load/capacity kosong
+const LF_PERSEN_TOTAL  = "% Segmen Load - Total";
+const WARNA_LF_RUTE  = "#0d2f66";
+const WARNA_LF_TOTAL = "#d9480f";   // oranye tegas, kontras dengan biru tua "Rute ini"
+const WARNA_LEBIH    = "#910425";   // di atas 100% kapasitas
+// Zona kepadatan (latar grafik 3). Ubah batas persen di sini kalau perlu.
+const ZONA_LF = [
+  { dari: 80,  sampai: 90,   nama: "Mulai padat",        warna: "rgba(234,179,8,0.13)",   teks: "#8a6d00" },
+  { dari: 90,  sampai: 100,  nama: "Hampir penuh",       warna: "rgba(234,88,12,0.12)",   teks: "#b45309" },
+  { dari: 100, sampai: null, nama: "Melebihi kapasitas", warna: "rgba(145,4,37,0.11)",    teks: "#910425" }
+];
 
 // Jam puncak untuk grafik load. 'dari' termasuk, 'sampai' TIDAK termasuk:
 // dari: 5, sampai: 8  ->  jam 05:00, 06:00, 07:00 (yaitu 05:00–08:00)
@@ -169,7 +232,7 @@ function formatJam(v) {
 // =====================================================================
 // 2. BACA SEMUA FILE (berurutan), lalu isi dropdown
 // =====================================================================
-let data1 = [], dataLoad = [], headsignData = [];
+let data1 = [], dataLoad = [], dataLF = [], headsignData = [];
 
 function bacaCSV(file, wajib) {
   return new Promise(resolve => Papa.parse(file, {
@@ -205,6 +268,29 @@ function bacaCSV(file, wajib) {
     }));
   }
 
+  const h4 = await bacaCSV(FILE_LF, false);
+  if (h4 && (h4.meta.fields || []).includes(LF_LOAD)) {
+    // "85", "85.3", "85,3", "85%" atau 0.85 -> angka persen
+    const persen = v => { const n = parseFloat(String(v ?? "").replace("%", "").replace(",", ".")); return isNaN(n) ? null : n; };
+    dataLF = h4.data.map(r => ({
+      rute:    String(r[LF_RUTE]).trim(),
+      trip:    String(r[LF_TRIP]).trim(),
+      jam:     formatJam(r[LF_JAM]),
+      urutan:  Number(r[LF_URUTAN]),
+      segKey:  String(r[LF_HALTE_ID] ?? "").trim() + ">" + String(r[LF_BERIKUT_ID] ?? "").trim(),
+      halte:   String(r[LF_HALTE]).trim(),
+      berikut: String(r[LF_HALTE_BERIKUT]).trim(),
+      load:    Number(r[LF_LOAD]) || 0,
+      kap:     Number(r[LF_KAPASITAS]) || 0,
+      bus:     Number(r[LF_BUS]) || 0,
+      loadT:   Number(r[LF_LOAD_TOTAL]) || 0,
+      kapT:    Number(r[LF_KAP_TOTAL]) || 0,
+      busT:    Number(r[LF_BUS_TOTAL]) || 0,
+      pR:      persen(r[LF_PERSEN_RUTE]),
+      pT:      persen(r[LF_PERSEN_TOTAL])
+    }));
+  }
+
   const h3 = await bacaCSV(FILE_HEADSIGN, false);
   // Kalau file tidak ada, GitHub Pages mengirim halaman 404 (bukan CSV): abaikan
   if (h3 && (h3.meta.fields || []).includes("stop_headsign")) {
@@ -219,6 +305,7 @@ function bacaCSV(file, wajib) {
   // Daftar jam untuk masing-masing slider. Posisi 0 = "Semua jam"
   slider1.setDaftar([TOTAL, ...[...new Set(data1.map(r => r.waktu))].sort()]);
   slider2.setDaftar([TOTAL, ...[...new Set(dataLoad.map(r => r.jam))].sort()]);
+  slider3.setDaftar([TOTAL, ...[...new Set(dataLF.map(r => r.jam))].sort()]);
   isiDropdownRute();
 })();
 
@@ -236,7 +323,7 @@ function isiDropdownTrip() {
   elTrip.innerHTML = tripList.map(t => `<option value="${t}">${t}</option>`).join("");
   gantiTrip();
 }
-function gantiTrip() { siapkanGrafik1(); siapkanGrafik2(); }
+function gantiTrip() { siapkanGrafik1(); siapkanGrafik2(); siapkanGrafik3(); }
 elRute.addEventListener("change", isiDropdownTrip);
 elTrip.addEventListener("change", gantiTrip);
 
@@ -275,6 +362,7 @@ function buatSlider(n, saatBerubah) {
 }
 const slider1 = buatSlider(1, w => gambar1(w));
 const slider2 = buatSlider(2, j => gambar2(j));
+const slider3 = buatSlider(3, j => gambar3(j));
 
 // Sumbu X berdasarkan POSISI (0, 1, 2, ...) dengan nama halte sebagai label.
 // Dengan begitu halte yang namanya sama (rute melingkar / dilewati 2x) tetap terpisah.
@@ -287,6 +375,15 @@ function ruangBawah(nama) {
 function sumbuHalte(nama) {
   return { type: "linear", tickmode: "array", tickvals: nama.map((_, i) => i), ticktext: nama,
            range: [-0.5, nama.length - 0.5], tickangle: -45, showgrid: false, zeroline: false };
+}
+
+// Kolom tak terlihat selebar satu segmen (dari halte i ke i+1) untuk keterangan saat kursor diarahkan.
+// Dengan ini, di bagian mana pun dari segmen kursor berada, keterangannya selalu untuk segmen itu.
+function kolomHover(teks, tinggi, warnaBingkai) {
+  return { type: "bar", x: teks.map((_, i) => i + 0.5), y: teks.map(() => tinggi), width: 1,
+           marker: { color: "rgba(0,0,0,0)" }, showlegend: false, text: teks, textposition: "none",
+           hovertemplate: "%{text}<extra></extra>",
+           hoverlabel: { bgcolor: "#fff", bordercolor: warnaBingkai, font: { color: "#1f2933", size: 12 }, align: "left" } };
 }
 
 // Garis bantu sumbu Y dengan angka bulat
@@ -480,9 +577,10 @@ function namaPeriode(k) {
   return `${PUNCAK[k].nama.toLowerCase()}, ${formatJam(PUNCAK[k].dari)}–${formatJam(PUNCAK[k].sampai)}`;
 }
 // Tombol puncak pagi & sore untuk grafik 1 dan grafik 2
-[["btnPagi1", "pagi", 1], ["btnSore1", "sore", 1], ["btnPagi", "pagi", 2], ["btnSore", "sore", 2]]
+[["btnPagi1", "pagi", 1], ["btnSore1", "sore", 1], ["btnPagi", "pagi", 2], ["btnSore", "sore", 2],
+ ["btnPagi3", "pagi", 3], ["btnSore3", "sore", 3]]
   .forEach(([id, k, n]) => {
-    const sl = n === 1 ? slider1 : slider2;
+    const sl = { 1: slider1, 2: slider2, 3: slider3 }[n];
     $(id).textContent = labelPuncak(k);
     $(id).classList.add("pilihan" + n); $(id).dataset.kunci = k;
     $(id).addEventListener("click", () => sl.tampilKhusus(k, labelPuncak(k)));
@@ -580,10 +678,9 @@ function gambar2(periode) {
 
   const data = [{
     type: "scatter", mode: "lines", x: halte.map((_, i) => i), y: y, line: { shape: "hv", color: WARNA_LOAD, width: 2.5 },
-    fill: "tozeroy", fillcolor: "rgba(10,94,72,0.18)", customdata: namaSeg,
-    name: "Jumlah penumpang di dalam bus",
-    hovertemplate: "<b>%{customdata}</b><br>%{y:,.0f} orang<extra></extra>"
-  }];
+    fill: "tozeroy", fillcolor: "rgba(10,94,72,0.18)", hoverinfo: "skip",
+    name: "Jumlah penumpang di dalam bus"
+  }, kolomHover(nilai.map((v, i) => `<b>${namaSeg[i]}</b><br>${fmt(v)} orang di dalam bus`), (perJam ? g2.skalaJam : maks) * 1.15 || 1, WARNA_LOAD)];
 
   // Label angka di tengah setiap anak tangga (segmen); segmen terpadat ditebalkan
   const annotations = nilai.map((v, i) => ({
@@ -618,6 +715,222 @@ function gambar2(periode) {
   $("kpiSegmenSub").textContent = maks > 0 ? fmt(maks) + " orang" : "";
 }
 
+
+// =====================================================================
+// 7. GRAFIK 3 — LOAD FACTOR (%) PER SEGMEN
+//    Rute ini  = load ÷ capacity (hanya rute ini)
+//    Total     = load_total ÷ capacity_total (semua rute yang lewat segmen itu)
+//    Untuk "Semua jam" & jam puncak: Σ penumpang ÷ Σ kapasitas pada jam-jam itu
+//    (persen TIDAK dijumlahkan / dirata-rata langsung).
+// =====================================================================
+let g3 = null;
+let tampil3 = { rute: true, total: true };
+
+function siapkanGrafik3() {
+  const rows = dataLF.filter(r => r.rute === elRute.value && r.trip === elTrip.value);
+  if (!rows.length) { g3 = null; $("keterangan3").innerHTML = ""; gambar3(slider3.sekarang()); return; }
+
+  // Segmen berurutan menurut stop_sequence
+  const segMap = {};
+  rows.forEach(r => { segMap[r.urutan] ??= { urutan: r.urutan, dari: r.halte, ke: r.berikut }; });
+  const segmen = Object.values(segMap).sort((a, b) => a.urutan - b.urutan);
+
+  // per jam per segmen: jumlahkan penumpang & kapasitas rute ini.
+  // Nilai TOTAL berlaku untuk segmennya (sama untuk semua trip yang lewat), jadi diambil sekali per jam per segmen.
+  const tabel = {};
+  rows.forEach(r => {
+    const c = ((tabel[r.jam] ??= {})[r.urutan] ??= { load: 0, kap: 0, bus: 0, loadT: 0, kapT: 0, busT: 0, pR: null, pT: null, totalSudah: false, baris: 0 });
+    c.load += r.load; c.kap += r.kap; c.bus += r.bus; c.baris++;
+    c.pR = r.pR; c.pT = r.pT;
+    if (!c.totalSudah) { c.loadT = r.loadT; c.kapT = r.kapT; c.busT = r.busT; c.totalSudah = true; }
+  });
+  g3 = { segmen, tabel };
+
+  // Skala Y sama untuk semua tampilan supaya persen mudah dibandingkan
+  // sekalian cari jam + segmen dengan load factor rute tertinggi seharian
+  let maks = 0, jamMaks = "-", segMaks = null;
+  g3.maksJamRute = -1;
+  Object.keys(tabel).forEach(j => segmen.forEach(s => {
+    const n = nilaiLF(j, s.urutan);
+    maks = Math.max(maks, n.rute ?? 0, n.total ?? 0);
+    if (n.rute != null && n.rute > g3.maksJamRute) { g3.maksJamRute = n.rute; jamMaks = j; segMaks = s; }
+  }));
+  g3.skala = Math.max(110, maks * 1.15);
+  $("kpiLfJam").textContent = jamMaks;
+  $("kpiLfJamSub").textContent = segMaks ? `${persenTeks(g3.maksJamRute)} di ${segMaks.dari} → ${segMaks.ke}` : "";
+
+  const daftarHalte = [...segmen.map((s, i) => ({ nama: s.dari, urutan: i + 1 })),
+                       { nama: segmen[segmen.length - 1].ke, urutan: segmen.length + 1 }];
+  g3.headsign = kelompokkanHeadsign(daftarHalte, "keterangan3");
+  gambar3(slider3.sekarang());
+}
+
+// Daftar jam untuk satu periode ("Semua jam", "pagi", "sore", atau satu jam)
+function jamPeriode(periode) {
+  const semua = Object.keys(g3.tabel);
+  if (periode === TOTAL) return semua;
+  if (PUNCAK[periode]) return jamDalam(periode, semua);
+  return [periode];
+}
+
+// Load factor satu segmen pada satu periode -> { rute, total, load, kap, loadT, kapT, bus, busT }
+function nilaiLF(periode, urutan) {
+  const j = jamPeriode(periode);
+  let load = 0, kap = 0, loadT = 0, kapT = 0, bus = 0, busT = 0, pR = null, pT = null, ada = 0;
+  j.forEach(h => {
+    const c = (g3.tabel[h] || {})[urutan];
+    if (!c) return;
+    ada++; load += c.load; kap += c.kap; loadT += c.loadT; kapT += c.kapT; bus += c.bus; busT += c.busT;
+    pR = c.pR; pT = c.pT;
+  });
+  if (!ada) return { rute: null, total: null };
+  // Hitung dari penumpang ÷ kapasitas; kalau kapasitas kosong, pakai kolom % (hanya untuk satu jam)
+  const rute  = kap  > 0 ? 100 * load  / kap  : (ada === 1 ? pR : null);
+  const total = kapT > 0 ? 100 * loadT / kapT : (ada === 1 ? pT : null);
+  return { rute, total, load, kap, loadT, kapT, bus, busT, satuJam: j.length === 1, jamAda: ada };
+}
+
+const persenTeks = v => v == null ? "-" : v.toLocaleString("id-ID", { maximumFractionDigits: 0 }) + "%";
+
+function kosongkanGrafik3() {
+  Plotly.react("chart3", [], {
+    xaxis: { visible: false }, yaxis: { visible: false },
+    annotations: [{ text: dataLF.length
+      ? "Tidak ada data load factor untuk rute/trip ini.<br>Cek apakah route_id & trip_short_name sama dengan rute & trip di " + FILE_DATA
+      : FILE_LF + " belum ada / tidak terbaca", showarrow: false, font: { size: 14, color: "#616e7c" } }],
+    plot_bgcolor: "#fff", paper_bgcolor: "#fff"
+  }, { responsive: true, displayModeBar: false });
+  ["kpiLfRute", "kpiLfTotal", "kpiLfLebih", "kpiLfJam"].forEach(id => $(id).textContent = "-");
+  ["kpiLfRuteSub", "kpiLfTotalSub", "kpiLfLebihSub", "kpiLfJamSub"].forEach(id => $(id).textContent = "");
+}
+
+function gambar3(periode) {
+  const teksP = periode === TOTAL ? "semua jam" : PUNCAK[periode] ? namaPeriode(periode) : "jam " + periode;
+  document.querySelectorAll(".periode3").forEach(e => e.textContent = teksP);
+  if (!g3) return kosongkanGrafik3();
+
+  const halte = [...g3.segmen.map(s => s.dari), g3.segmen[g3.segmen.length - 1].ke];
+  const posisi = halte.map((_, i) => i);
+  const nilai = g3.segmen.map(s => nilaiLF(periode, s.urutan));
+  const namaSeg = g3.segmen.map(s => `${s.dari} → ${s.ke}`);
+  const fmtN = v => Math.round(v).toLocaleString("id-ID");
+
+  // Keterangan saat kursor diarahkan ke garis
+  // Isi kotak keterangan saat kursor diarahkan ke garis: load factor, penumpang (load), bus (n_bus), kapasitas.
+  // Untuk "Semua jam" / jam puncak, penumpang & bus adalah JUMLAH dari jam-jam di periode itu.
+  const info = (n, jenis) => {
+    const [nama, warna] = jenis === "rute" ? ["Rute ini", WARNA_LF_RUTE] : ["Total semua rute", WARNA_LF_TOTAL];
+    if (n[jenis] == null) return `<span style="color:${warna}"><b>${nama}</b></span>: tidak ada data`;
+    const [l, k, b] = jenis === "rute" ? [n.load, n.kap, n.bus] : [n.loadT, n.kapT, n.busT];
+    const catatan = n.satuJam ? "" : ` <i>(jumlah ${n.jamAda} jam)</i>`;
+    return `<span style="color:${warna}"><b>${nama}: ${persenTeks(n[jenis])}</b></span><br>` +
+           `   Penumpang: <b>${fmtN(l)}</b> orang · Bus: <b>${fmtN(b)}</b> · Kapasitas: ${fmtN(k)}${catatan}`;
+  };
+  // Kotak keterangan menampilkan kedua garis yang sedang tampil sekaligus
+  const infoSegmen = n => ["rute", "total"].filter(k => tampil3[k]).map(k => info(n, k)).join("<br>");
+
+  const data = [], annotations = [];
+  const seri = [
+    { kunci: "rute",  nama: "Rute ini",          warna: WARNA_LF_RUTE,  isi: "rgba(13,47,102,0.12)", garis: "solid", tebal: 2.5 },
+    { kunci: "total", nama: "Total semua rute",  warna: WARNA_LF_TOTAL, isi: "rgba(217,72,15,0.12)", garis: "dash", tebal: 3.5 }
+  ].filter(x => tampil3[x.kunci]);
+  const duaGaris = seri.length === 2;
+
+  seri.forEach(x => {
+    const y = nilai.map(n => n[x.kunci]);
+    data.push({
+      type: "scatter", mode: "lines", name: x.nama, x: posisi, y: [...y, y[y.length - 1]],
+      line: { shape: "hv", color: x.warna, width: x.tebal, dash: x.garis }, connectgaps: false,
+      fill: duaGaris ? "none" : "tozeroy", fillcolor: duaGaris ? undefined : x.isi,
+      hoverinfo: "skip"
+    });
+    // label persen di tengah setiap segmen; merah kalau di atas 100%.
+    // Dua garis: label nilai yang lebih tinggi di atas garisnya, yang lebih rendah di bawah garisnya.
+    y.forEach((v, i) => {
+      if (v == null) return;
+      const lain = x.kunci === "rute" ? nilai[i].total : nilai[i].rute;
+      const diBawah = duaGaris && lain != null && (v < lain || (v === lain && x.kunci === "total"));
+      annotations.push({ x: i + 0.5, y: v, xref: "x", yref: "y", yshift: diBawah ? -12 : 10, showarrow: false,
+        text: (v >= 90 || x.kunci === "total") ? `<b>${persenTeks(v)}</b>` : persenTeks(v),
+        font: { size: 10, color: v > 100 ? WARNA_LEBIH : x.warna } });
+    });
+  });
+
+  data.push(kolomHover(nilai.map((n, i) => `<b>${namaSeg[i]}</b><br>${infoSegmen(n)}`), g3.skala, "#cbd2d9"));
+
+  // Zona kepadatan di latar belakang (mulai padat, hampir penuh, melebihi kapasitas) + garis 100%
+  const shapes = [];
+  ZONA_LF.forEach(z => {
+    const atas = z.sampai ?? g3.skala;
+    shapes.push({ type: "rect", xref: "paper", yref: "y", x0: 0, x1: 1, y0: z.dari, y1: atas,
+                  fillcolor: z.warna, line: { width: 0 }, layer: "below" });
+    annotations.push({ xref: "paper", yref: "y", x: 1, y: (z.dari + Math.min(atas, z.dari + 10)) / 2,
+                       xanchor: "right", yanchor: "middle", showarrow: false,
+                       text: `${z.nama} ${z.sampai ? z.dari + "–" + z.sampai + "%" : "≥" + z.dari + "%"}`,
+                       font: { size: 10, color: z.teks }, bgcolor: "rgba(255,255,255,0.7)" });
+  });
+  shapes.push({ type: "line", xref: "paper", yref: "y", x0: 0, x1: 1, y0: 100, y1: 100,
+                line: { color: WARNA_LEBIH, width: 1.5, dash: "dot" } });
+
+  // Dua garis tampil: arsiran per segmen supaya warnanya tidak bercampur.
+  //  - bagian di bawah KEDUA garis: abu-abu muda (sama-sama terisi)
+  //  - celah di antara kedua garis: warna garis yang lebih tinggi (biru = rute ini lebih penuh, oranye = total lebih penuh)
+  if (duaGaris) nilai.forEach((n, i) => {
+    if (n.rute == null || n.total == null) return;
+    const bawah = Math.min(n.rute, n.total), atas = Math.max(n.rute, n.total);
+    shapes.push({ type: "rect", xref: "x", yref: "y", x0: i, x1: i + 1, y0: 0, y1: bawah,
+                  fillcolor: "rgba(100,116,139,0.14)", line: { width: 0 }, layer: "below" });
+    if (atas > bawah) shapes.push({ type: "rect", xref: "x", yref: "y", x0: i, x1: i + 1, y0: bawah, y1: atas,
+                  fillcolor: n.rute > n.total ? "rgba(13,47,102,0.28)" : "rgba(217,72,15,0.30)",
+                  line: { width: 0 }, layer: "below" });
+  });
+
+  const bawah3 = ruangBawah(halte);
+  const pita = pitaHeadsign(g3.headsign, "chart3", halte.length, bawah3);
+  shapes.push(...pita.shapes); annotations.push(...pita.annotations);
+  const adaPita = g3.headsign.length > 0;
+
+  Plotly.react("chart3", data, {
+    margin: { t: adaPita ? 85 : 30, r: 10, b: bawah3, l: 60 }, showlegend: true,
+    legend: { orientation: "h", x: 0, y: adaPita ? pita.legendY : 1.1, yanchor: "bottom" },
+    annotations, shapes,
+    yaxis: { title: "Load factor (% kapasitas)", range: [0, g3.skala], gridcolor: "#e4e7eb",
+             dtick: g3.skala > 160 ? 50 : 25, ticksuffix: "%" },
+    xaxis: sumbuHalte(halte),
+    separators: ",.",
+    plot_bgcolor: "#fff", paper_bgcolor: "#fff"
+  }, { responsive: true, displayModeBar: false });
+
+  // Kotak ringkasan
+  const terpenuh = (jenis) => {
+    let iM = -1, vM = -1;
+    nilai.forEach((n, i) => { if (n[jenis] != null && n[jenis] > vM) { vM = n[jenis]; iM = i; } });
+    return iM < 0 ? null : { i: iM, v: vM };
+  };
+  [["rute", "kpiLfRute"], ["total", "kpiLfTotal"]].forEach(([jenis, id]) => {
+    const t = terpenuh(jenis);
+    $(id).textContent = t ? persenTeks(t.v) : "-";
+    $(id + "Sub").textContent = t ? namaSeg[t.i] : "";
+  });
+  const lebihR = nilai.filter(n => (n.rute ?? 0) > 100).length;
+  const lebihT = nilai.filter(n => (n.total ?? 0) > 100).length;
+  $("kpiLfLebih").textContent = `${lebihR} rute · ${lebihT} total`;
+  const hampirR = nilai.filter(n => (n.rute ?? 0) >= 90).length;
+  const hampirT = nilai.filter(n => (n.total ?? 0) >= 90).length;
+  $("kpiLfLebihSub").textContent = `dari ${nilai.length} segmen · ≥90%: ${hampirR} rute · ${hampirT} total`;
+}
+
+// Saklar tampil/sembunyi: Rute ini & Total semua rute (minimal satu tetap menyala)
+function saklar3(kunci) {
+  const lain = kunci === "rute" ? "total" : "rute";
+  tampil3[kunci] = !tampil3[kunci];
+  if (!tampil3.rute && !tampil3.total) tampil3[lain] = true;
+  $("tampilRute").classList.toggle("nyala-rute", tampil3.rute);
+  $("tampilTotal").classList.toggle("nyala-total", tampil3.total);
+  gambar3(slider3.sekarang());
+}
+$("tampilRute").addEventListener("click", () => saklar3("rute"));
+$("tampilTotal").addEventListener("click", () => saklar3("total"));
 </script>
 </body>
 </html>
