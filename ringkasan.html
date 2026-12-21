@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Minta mesin pencari (Google, dll.) tidak menampilkan halaman ini di hasil pencarian -->
+<meta name="robots" content="noindex, nofollow">
+<title>Dari mana kemana - Ringkasan</title>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #1f2933; }
+  /* Header tipis yang menempel di atas (sama seperti halaman detail) */
+  header { position: sticky; top: 0; z-index: 100; background: #0d2f66; color: #fff;
+           padding: 6px 24px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+  .header-isi { max-width: 1200px; margin: 0 auto; display: flex; align-items: center;
+                justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 17px; line-height: 1.3; }
+  header h1 .ket { font-size: 12px; font-weight: 400; opacity: .75; }
+  .kiri { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .tab { display: inline-flex; background: rgba(255,255,255,.12); border-radius: 6px; padding: 2px; }
+  .tab a { color: #cfd8e6; text-decoration: none; font-size: 13px; padding: 4px 12px; border-radius: 5px; }
+  .tab a.aktif { background: #fff; color: #0d2f66; font-weight: 600; }
+  .periode { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cfd8e6; }
+  .periode button { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.4);
+                    border-radius: 6px; padding: 4px 10px; font-size: 13px; cursor: pointer; }
+  .periode button.aktif { background: #0a5e48; border-color: #0a5e48; }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px 20px 40px; }
+  section { margin-bottom: 24px; }
+  section h2 { font-size: 16px; margin: 0 0 10px; }
+  section h2 span { font-weight: 400; color: #616e7c; font-size: 13px; }
+  .card { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .kpi { background: #fff; border-radius: 8px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(0,0,0,.06); border-left: 4px solid #0d2f66; }
+  .kpi.out { border-left-color: #910425; } .kpi.lf { border-left-color: #d9480f; } .kpi.waktu { border-left-color: #0a5e48; }
+  .kpi .label { font-size: 12px; color: #616e7c; }
+  .kpi .value { font-size: 22px; font-weight: 600; margin-top: 4px; }
+  .kpi .sub { font-size: 12px; color: #616e7c; margin-top: 2px; }
+  .insight { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .insight li { background: #fff; border-radius: 8px; padding: 12px 16px 12px 44px; position: relative;
+                box-shadow: 0 1px 2px rgba(0,0,0,.06); font-size: 14px; line-height: 1.5; }
+  .insight li::before { content: attr(data-ikon); position: absolute; left: 14px; top: 11px; font-size: 16px; }
+  .insight li.merah { border-left: 4px solid #910425; } .insight li.oranye { border-left: 4px solid #d9480f; }
+  .insight li.biru { border-left: 4px solid #0d2f66; } .insight li.hijau { border-left: 4px solid #0a5e48; }
+  .dua { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: #616e7c; font-weight: 600; font-size: 12px; padding: 6px 8px; border-bottom: 2px solid #e4e7eb; }
+  td { padding: 6px 8px; border-bottom: 1px solid #eef0f3; vertical-align: top; }
+  td.angka, th.angka { text-align: right; white-space: nowrap; }
+  tr:hover td { background: #f8fafc; }
+  a.lihat { color: #0d2f66; text-decoration: none; font-weight: 600; white-space: nowrap; }
+  a.lihat:hover { text-decoration: underline; }
+  .lencana { display: inline-block; padding: 1px 7px; border-radius: 10px; font-weight: 600; font-size: 12px; }
+  .l-merah { background: #fde2e4; color: #910425; } .l-oranye { background: #ffedd5; color: #b45309; }
+  .l-kuning { background: #fef9c3; color: #8a6d00; } .l-biasa { background: #eef2f7; color: #334e68; }
+  .catatan { font-size: 12px; color: #616e7c; margin: 8px 0 0; }
+  .kosong { color: #616e7c; font-size: 13px; padding: 8px 0; }
+  #grafikWaktu { height: 340px; } #grafikHeatmap { height: 320px; }
+  #topNaik, #topTurun { height: 380px; }
+  @media (max-width: 800px) { .dua, .kpis { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="header-isi">
+    <div class="kiri">
+      <h1>Dari mana kemana <span class="ket">- Loosely estimated numbers, data not verified</span></h1>
+      <nav class="tab"><a href="ringkasan.html" class="aktif">Ringkasan</a><a href="index.html">Detail per rute</a></nav>
+    </div>
+    <div class="periode">Periode:
+      <button data-p="semua" class="aktif">Semua jam</button>
+      <button data-p="pagi">Puncak pagi</button>
+      <button data-p="sore">Puncak sore</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>Insight utama <span id="judulPeriode">(semua jam)</span></h2>
+    <ul class="insight" id="daftarInsight"><li data-ikon="⏳">Memuat data…</li></ul>
+  </section>
+
+  <section>
+    <div class="kpis">
+      <div class="kpi"><div class="label">Total tap in</div><div class="value" id="kTapIn">-</div><div class="sub" id="kTapInSub"></div></div>
+      <div class="kpi out"><div class="label">Total tap out</div><div class="value" id="kTapOut">-</div><div class="sub" id="kTapOutSub"></div></div>
+      <div class="kpi waktu"><div class="label">Slot 30 menit tersibuk (tap in)</div><div class="value" id="kSlot">-</div><div class="sub" id="kSlotSub"></div></div>
+      <div class="kpi"><div class="label">Halte tap in terbanyak</div><div class="value" id="kHalteIn">-</div><div class="sub" id="kHalteInSub"></div></div>
+      <div class="kpi lf"><div class="label">Load factor tertinggi (rute)</div><div class="value" id="kLf">-</div><div class="sub" id="kLfSub"></div></div>
+      <div class="kpi out"><div class="label">Segmen-jam di atas 100% kapasitas</div><div class="value" id="kLebih">-</div><div class="sub" id="kLebihSub"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Pola permintaan sepanjang hari <span>(tap in &amp; tap out seluruh jaringan, per 30 menit)</span></h2>
+    <div class="card"><div id="grafikWaktu"></div></div>
+  </section>
+
+  <section>
+    <h2>Halte tersibuk <span>(semua rute digabung, per nama halte)</span></h2>
+    <div class="dua">
+      <div class="card"><div id="topNaik"></div></div>
+      <div class="card"><div id="topTurun"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Kapan setiap rute paling penuh? <span>(load factor rute tertinggi di segmen mana pun, per jam; klik kotak untuk membuka rutenya)</span></h2>
+    <div class="card"><div id="grafikHeatmap"></div></div>
+  </section>
+
+  <section>
+    <h2>Segmen paling penuh <span>(per segmen per jam)</span></h2>
+    <div class="dua">
+      <div class="card"><b style="font-size:14px">Load factor rute</b><div id="tabelLfRute"></div></div>
+      <div class="card"><b style="font-size:14px">Load factor koridor (semua rute di segmen itu)</b><div id="tabelLfTotal"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Penuh di rute, atau penuh di koridor? <span>(membantu memilih tindakan)</span></h2>
+    <div class="dua">
+      <div class="card"><b style="font-size:14px">Rute ≥100%, tapi koridor masih &lt;90%</b>
+        <p class="catatan" style="margin-top:2px">Rute lain di segmen yang sama masih punya ruang. Kandidat penyesuaian armada/jadwal antar rute.</p>
+        <div id="tabelRedistribusi"></div></div>
+      <div class="card"><b style="font-size:14px">Koridor ≥100% (semua rute digabung)</b>
+        <p class="catatan" style="margin-top:2px">Kapasitas seluruh koridor kurang. Kandidat penambahan kapasitas.</p>
+        <div id="tabelKoridor"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Ringkasan per rute</h2>
+    <div class="card"><div id="tabelRute"></div></div>
+    <p class="catatan">Load factor dihitung sebagai penumpang ÷ kapasitas. "Segmen-jam" = satu segmen pada satu jam. Klik "Lihat →" untuk membuka rute itu di halaman detail.</p>
+  </section>
+</main>
+
+<script>
+// =====================================================================
+// 1. PENGATURAN — samakan dengan bagian PENGATURAN di index.html
+// =====================================================================
+const FILE_DATA = "Data_30.csv";
+const KOLOM_WAKTU = "waktu", KOLOM_RUTE = "rute", KOLOM_TRIP = "trip", KOLOM_URUTAN = "urutan",
+      KOLOM_SEGMEN = "Perhentian", KOLOM_NAIK = "naik", KOLOM_TURUN = "turun";
+
+const FILE_LOAD = "Data_load.csv";
+const LOAD_RUTE = "route_id", LOAD_TRIP = "trip_short_name", LOAD_JAM = "hour", LOAD_URUTAN = "stop_sequence",
+      LOAD_HALTE = "stop_name", LOAD_HALTE_BERIKUT = "next_stop_name", LOAD_NILAI = "load";
+
+const FILE_LF = "Data_LF.csv";
+const LF_RUTE = "route_id", LF_TRIP = "trip_short_name", LF_JAM = "hour", LF_URUTAN = "stop_sequence",
+      LF_HALTE_ID = "stop_id", LF_BERIKUT_ID = "next_stop", LF_HALTE = "stop_name", LF_HALTE_BERIKUT = "next_stop_name",
+      LF_LOAD = "load", LF_KAPASITAS = "capacity", LF_BUS = "n_bus",
+      LF_LOAD_TOTAL = "load_total", LF_KAP_TOTAL = "capacity_total", LF_BUS_TOTAL = "n_bus_total";
+
+// Jam puncak: 'dari' termasuk, 'sampai' tidak termasuk (05:00–08:00 = jam 5, 6, 7)
+const PUNCAK = {
+  pagi: { nama: "Puncak pagi", dari: 5,  sampai: 8 },
+  sore: { nama: "Puncak sore", dari: 17, sampai: 19 }
+};
+const BATAS_HAMPIR = 90;   // % "hampir penuh"
+const BATAS_PENUH  = 100;  // % "melebihi kapasitas"
+const TOP_N = 10;          // jumlah baris di daftar teratas
+
+const WARNA_NAIK = "#0d2f66", WARNA_TURUN = "#910425", WARNA_LOAD = "#0a5e48";
+
+// =====================================================================
+// 2. ALAT BANTU
+// =====================================================================
+const $ = id => document.getElementById(id);
+const fmt = v => Math.round(v).toLocaleString("id-ID");
+const pct = v => v == null ? "-" : v.toLocaleString("id-ID", { maximumFractionDigits: 0 }) + "%";
+const pct1 = v => v.toLocaleString("id-ID", { maximumFractionDigits: 1 }) + "%";
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function formatJam(v) {
+  const s = String(v).trim();
+  if (s.includes(":")) return s.padStart(5, "0").slice(0, 5);
+  const n = parseInt(s, 10);
+  return isNaN(n) ? s : String(n).padStart(2, "0") + ":00";
+}
+const jamKe = w => parseInt(w, 10);
+const tambah30 = w => { const [h, m] = w.split(":").map(Number); const t = h * 60 + m + 30; return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
+function lencana(v) {
+  const k = v >= BATAS_PENUH ? "l-merah" : v >= BATAS_HAMPIR ? "l-oranye" : v >= 80 ? "l-kuning" : "l-biasa";
+  return `<span class="lencana ${k}">${pct(v)}</span>`;
+}
+// Tautan ke halaman detail dengan rute & trip sudah terpilih
+const tautan = (rute, trip, teks = "Lihat →") =>
+  `<a class="lihat" href="index.html?rute=${encodeURIComponent(rute)}${trip ? "&trip=" + encodeURIComponent(trip) : ""}">${teks}</a>`;
+
+function bacaCSV(file) {
+  return new Promise(resolve => Papa.parse(file, {
+    download: true, header: true, skipEmptyLines: true,
+    complete: h => resolve(h), error: () => resolve(null)
+  }));
+}
+
+// =====================================================================
+// 3. BACA DATA
+// =====================================================================
+let D30 = [], DLOAD = [], DLF = [];
+let periode = "semua";
+
+(async function mulai() {
+  const [h1, h2, h3] = await Promise.all([bacaCSV(FILE_DATA), bacaCSV(FILE_LOAD), bacaCSV(FILE_LF)]);
+  if (!h1 || !(h1.meta.fields || []).includes(KOLOM_NAIK)) {
+    $("daftarInsight").innerHTML = `<li data-ikon="⚠️">${FILE_DATA} tidak terbaca. Kalau dibuka langsung dari komputer, jalankan lewat GitHub Pages atau 'python -m http.server'.</li>`;
+    return;
+  }
+  D30 = h1.data.map(r => ({
+    waktu: formatJam(r[KOLOM_WAKTU]), rute: String(r[KOLOM_RUTE]).trim(), trip: String(r[KOLOM_TRIP]).trim(),
+    halte: String(r[KOLOM_SEGMEN]).trim(), naik: Number(r[KOLOM_NAIK]) || 0, turun: Number(r[KOLOM_TURUN]) || 0
+  }));
+  if (h2 && (h2.meta.fields || []).includes(LOAD_NILAI)) DLOAD = h2.data.map(r => ({
+    rute: String(r[LOAD_RUTE]).trim(), trip: String(r[LOAD_TRIP]).trim(), jam: formatJam(r[LOAD_JAM]),
+    urutan: Number(r[LOAD_URUTAN]), dari: String(r[LOAD_HALTE]).trim(), ke: String(r[LOAD_HALTE_BERIKUT]).trim(),
+    load: Number(r[LOAD_NILAI]) || 0
+  }));
+  if (h3 && (h3.meta.fields || []).includes(LF_LOAD)) DLF = h3.data.map(r => {
+    const dari = String(r[LF_HALTE]).trim(), ke = String(r[LF_HALTE_BERIKUT]).trim();
+    const id = String(r[LF_HALTE_ID] ?? "").trim(), idKe = String(r[LF_BERIKUT_ID] ?? "").trim();
+    return {
+      rute: String(r[LF_RUTE]).trim(), trip: String(r[LF_TRIP]).trim(), jam: formatJam(r[LF_JAM]),
+      urutan: Number(r[LF_URUTAN]), dari, ke, segKey: (id && idKe) ? id + ">" + idKe : dari + ">" + ke,
+      load: Number(r[LF_LOAD]) || 0, kap: Number(r[LF_KAPASITAS]) || 0, bus: Number(r[LF_BUS]) || 0,
+      loadT: Number(r[LF_LOAD_TOTAL]) || 0, kapT: Number(r[LF_KAP_TOTAL]) || 0, busT: Number(r[LF_BUS_TOTAL]) || 0
+    };
+  });
+  gambarHeatmap();   // tidak bergantung periode (selalu sepanjang hari)
+  tampilkan();
+})();
+
+// Tombol periode
+document.querySelectorAll(".periode button").forEach(b => b.addEventListener("click", () => {
+  periode = b.dataset.p;
+  document.querySelectorAll(".periode button").forEach(x => x.classList.toggle("aktif", x === b));
+  tampilkan();
+}));
+const dalamPeriode = jamStr => periode === "semua" ||
+  (jamKe(jamStr) >= PUNCAK[periode].dari && jamKe(jamStr) < PUNCAK[periode].sampai);
+const namaPeriode = () => periode === "semua" ? "semua jam"
+  : `${PUNCAK[periode].nama.toLowerCase()}, ${formatJam(PUNCAK[periode].dari)}–${formatJam(PUNCAK[periode].sampai)}`;
+
+// =====================================================================
+// 4. HITUNG SEMUA ANGKA UNTUK PERIODE YANG DIPILIH
+// =====================================================================
+function hitung() {
+  const H = {};
+  const d30 = D30.filter(r => dalamPeriode(r.waktu));
+
+  // --- Tap in / tap out ---
+  H.tapIn = d30.reduce((a, r) => a + r.naik, 0);
+  H.tapOut = d30.reduce((a, r) => a + r.turun, 0);
+  H.tapInHarian = D30.reduce((a, r) => a + r.naik, 0);
+  H.jumlahRute = new Set(D30.map(r => r.rute)).size;
+  H.jumlahTrip = new Set(D30.map(r => r.rute + "|" + r.trip)).size;
+  H.jumlahHalte = new Set(D30.map(r => r.halte)).size;
+
+  // per slot 30 menit (seluruh hari, untuk grafik) dan slot tersibuk di periode
+  const slot = {};
+  D30.forEach(r => { const s = (slot[r.waktu] ??= { naik: 0, turun: 0 }); s.naik += r.naik; s.turun += r.turun; });
+  H.slot = slot;
+  H.slotTersibuk = Object.entries(slot).filter(([w]) => dalamPeriode(w)).sort((a, b) => b[1].naik - a[1].naik)[0];
+  H.slotTersibukOut = Object.entries(slot).filter(([w]) => dalamPeriode(w)).sort((a, b) => b[1].turun - a[1].turun)[0];
+
+  // porsi jam puncak dari tap in harian
+  H.porsiPuncak = {};
+  Object.keys(PUNCAK).forEach(k => {
+    const n = D30.filter(r => jamKe(r.waktu) >= PUNCAK[k].dari && jamKe(r.waktu) < PUNCAK[k].sampai).reduce((a, r) => a + r.naik, 0);
+    H.porsiPuncak[k] = H.tapInHarian ? 100 * n / H.tapInHarian : 0;
+  });
+
+  // per halte (semua rute digabung menurut nama halte)
+  const halte = {};
+  d30.forEach(r => {
+    const h = (halte[r.halte] ??= { naik: 0, turun: 0, rute: new Set() });
+    h.naik += r.naik; h.turun += r.turun; h.rute.add(r.rute);
+  });
+  H.halte = Object.entries(halte).map(([nama, v]) => ({ nama, ...v, rute: [...v.rute] }));
+  H.topNaik = [...H.halte].sort((a, b) => b.naik - a.naik).slice(0, TOP_N);
+  H.topTurun = [...H.halte].sort((a, b) => b.turun - a.turun).slice(0, TOP_N);
+
+  // --- Load (penumpang di dalam bus) per segmen per rute/trip, dijumlah dalam periode ---
+  const seg = {};
+  DLOAD.filter(r => dalamPeriode(r.jam)).forEach(r => {
+    const k = r.rute + "|" + r.trip + "|" + r.urutan;
+    (seg[k] ??= { rute: r.rute, trip: r.trip, dari: r.dari, ke: r.ke, load: 0 }).load += r.load;
+  });
+  H.segLoadTop = Object.values(seg).sort((a, b) => b.load - a.load)[0];
+
+  // --- Load factor per segmen-jam ---
+  // Rute: satu baris per rute+trip+segmen+jam (dijumlahkan kalau ada beberapa trip_id)
+  const lfr = {};
+  DLF.filter(r => dalamPeriode(r.jam)).forEach(r => {
+    const k = [r.rute, r.trip, r.urutan, r.jam].join("|");
+    const c = (lfr[k] ??= { rute: r.rute, trip: r.trip, dari: r.dari, ke: r.ke, jam: r.jam, segKey: r.segKey,
+                            load: 0, kap: 0, bus: 0, loadT: r.loadT, kapT: r.kapT });
+    c.load += r.load; c.kap += r.kap; c.bus += r.bus;
+  });
+  H.lfRute = Object.values(lfr).filter(c => c.kap > 0).map(c => ({ ...c, lf: 100 * c.load / c.kap,
+                                                                    lfT: c.kapT > 0 ? 100 * c.loadT / c.kapT : null }));
+  // Koridor (total): satu baris per segmen fisik per jam; catat rute-rute yang lewat
+  const lft = {};
+  DLF.filter(r => dalamPeriode(r.jam)).forEach(r => {
+    const k = r.segKey + "|" + r.jam;
+    const c = (lft[k] ??= { dari: r.dari, ke: r.ke, jam: r.jam, loadT: r.loadT, kapT: r.kapT, busT: r.busT, rute: new Set(), contoh: r });
+    c.rute.add(r.rute);
+  });
+  H.lfKoridor = Object.values(lft).filter(c => c.kapT > 0).map(c => ({ ...c, rute: [...c.rute], lf: 100 * c.loadT / c.kapT }));
+
+  H.topLfRute = [...H.lfRute].sort((a, b) => b.lf - a.lf).slice(0, TOP_N);
+  H.topLfKoridor = [...H.lfKoridor].sort((a, b) => b.lf - a.lf).slice(0, TOP_N);
+  H.lebihRute = H.lfRute.filter(c => c.lf >= BATAS_PENUH);
+  H.hampirRute = H.lfRute.filter(c => c.lf >= BATAS_HAMPIR);
+  H.lebihKoridor = H.lfKoridor.filter(c => c.lf >= BATAS_PENUH);
+  // melebihi kapasitas di LUAR jam puncak (biasanya karena armada yang dijalankan sangat sedikit)
+  const diPuncak = j => Object.values(PUNCAK).some(p => jamKe(j) >= p.dari && jamKe(j) < p.sampai);
+  H.lebihLuarPuncak = H.lebihRute.filter(c => !diPuncak(c.jam)).sort((a, b) => a.bus - b.bus || b.lf - a.lf);
+  H.redistribusi = H.lfRute.filter(c => c.lf >= BATAS_PENUH && c.lfT != null && c.lfT < BATAS_HAMPIR)
+                           .sort((a, b) => (b.lf - b.lfT) - (a.lf - a.lfT));
+
+  // --- Per rute ---
+  const rute = {};
+  d30.forEach(r => {
+    const x = (rute[r.rute] ??= { rute: r.rute, trip: new Set(), naik: 0, turun: 0, slot: {} });
+    x.trip.add(r.trip); x.naik += r.naik; x.turun += r.turun; x.slot[r.waktu] = (x.slot[r.waktu] || 0) + r.naik;
+  });
+  H.rute = Object.values(rute).map(x => {
+    const lf = H.lfRute.filter(c => c.rute === x.rute);
+    const maks = lf.sort((a, b) => b.lf - a.lf)[0];
+    const slotMaks = Object.entries(x.slot).sort((a, b) => b[1] - a[1])[0];
+    return { ...x, trip: [...x.trip], slotMaks, lfMaks: maks,
+             lebih: lf.filter(c => c.lf >= BATAS_PENUH).length, hampir: lf.filter(c => c.lf >= BATAS_HAMPIR).length };
+  }).sort((a, b) => b.naik - a.naik);
+  return H;
+}
+
+// =====================================================================
+// 5. TAMPILKAN
+// =====================================================================
+function tampilkan() {
+  const H = hitung();
+  $("judulPeriode").textContent = `(${namaPeriode()})`;
+
+  // ---------- KPI ----------
+  $("kTapIn").textContent = fmt(H.tapIn);
+  $("kTapInSub").textContent = periode === "semua"
+    ? `${H.jumlahRute} rute · ${H.jumlahTrip} trip · ${H.jumlahHalte} halte`
+    : `${pct1(H.porsiPuncak[periode])} dari tap in harian`;
+  $("kTapOut").textContent = fmt(H.tapOut);
+  $("kTapOutSub").textContent = H.slotTersibukOut ? `tersibuk ${H.slotTersibukOut[0]}–${tambah30(H.slotTersibukOut[0])}: ${fmt(H.slotTersibukOut[1].turun)}` : "";
+  $("kSlot").textContent = H.slotTersibuk ? `${H.slotTersibuk[0]}–${tambah30(H.slotTersibuk[0])}` : "-";
+  $("kSlotSub").textContent = H.slotTersibuk ? `${fmt(H.slotTersibuk[1].naik)} tap in` : "";
+  const hIn = H.topNaik[0];
+  $("kHalteIn").textContent = hIn ? hIn.nama : "-";
+  $("kHalteInSub").textContent = hIn ? `${fmt(hIn.naik)} tap in · ${pct1(100 * hIn.naik / (H.tapIn || 1))} dari total` : "";
+  const lfm = H.topLfRute[0];
+  $("kLf").textContent = lfm ? pct(lfm.lf) : "-";
+  $("kLfSub").textContent = lfm ? `Rute ${lfm.rute} · ${lfm.dari} → ${lfm.ke} · ${lfm.jam}` : (DLF.length ? "" : FILE_LF + " belum ada");
+  $("kLebih").textContent = DLF.length ? `${fmt(H.lebihRute.length)} rute · ${fmt(H.lebihKoridor.length)} koridor` : "-";
+  $("kLebihSub").textContent = DLF.length ? `dari ${fmt(H.lfRute.length)} segmen-jam rute · ≥${BATAS_HAMPIR}%: ${fmt(H.hampirRute.length)}` : "";
+
+  // ---------- Insight (kalimat otomatis) ----------
+  $("daftarInsight").innerHTML = buatInsight(H).map(i => `<li class="${i.warna}" data-ikon="${i.ikon}">${i.teks}</li>`).join("");
+
+  gambarWaktu(H);
+  gambarTopHalte(H);
+  isiTabel(H);
+}
+
+function buatInsight(H) {
+  const L = [];
+  // 1. Kapan permintaan memuncak
+  if (H.slotTersibuk) {
+    const [w, v] = H.slotTersibuk;
+    let t = `Permintaan tertinggi${periode === "semua" ? "" : " di " + namaPeriode()} terjadi pukul <b>${w}–${tambah30(w)}</b> dengan <b>${fmt(v.naik)}</b> tap in di seluruh jaringan.`;
+    if (periode === "semua") t += ` Puncak pagi (${formatJam(PUNCAK.pagi.dari)}–${formatJam(PUNCAK.pagi.sampai)}) menyumbang <b>${pct1(H.porsiPuncak.pagi)}</b> dan puncak sore (${formatJam(PUNCAK.sore.dari)}–${formatJam(PUNCAK.sore.sampai)}) <b>${pct1(H.porsiPuncak.sore)}</b> dari tap in harian.`;
+    L.push({ ikon: "🕒", warna: "hijau", teks: t });
+  }
+  // 2. Halte tersibuk
+  const a = H.topNaik[0], b = H.topTurun[0];
+  if (a && b) L.push({ ikon: "🚏", warna: "biru", teks:
+    `Halte dengan tap in terbanyak adalah <b>${esc(a.nama)}</b> (${fmt(a.naik)}, ${pct1(100 * a.naik / (H.tapIn || 1))} dari total), ` +
+    `sedangkan tap out terbanyak di <b>${esc(b.nama)}</b> (${fmt(b.turun)}).` +
+    (a.nama === b.nama ? " Halte ini menjadi titik naik sekaligus turun utama." : "") });
+  // 3. Segmen dengan penumpang terbanyak di dalam bus
+  if (H.segLoadTop) { const s = H.segLoadTop; L.push({ ikon: "👥", warna: "biru", teks:
+    `Segmen yang dilewati penumpang terbanyak adalah <b>${esc(s.dari)} → ${esc(s.ke)}</b> di rute ${esc(s.rute)} (${esc(s.trip)}), dengan <b>${fmt(s.load)}</b> penumpang di dalam bus. ${tautan(s.rute, s.trip)}` }); }
+  // 4. Load factor tertinggi
+  const m = H.topLfRute[0];
+  if (m) L.push({ ikon: m.lf >= BATAS_PENUH ? "🔴" : "🟠", warna: m.lf >= BATAS_PENUH ? "merah" : "oranye", teks:
+    `Load factor tertinggi: <b>${pct(m.lf)}</b> di rute <b>${esc(m.rute)}</b> (${esc(m.trip)}), segmen <b>${esc(m.dari)} → ${esc(m.ke)}</b> pukul ${m.jam} ` +
+    `(${fmt(m.load)} penumpang, ${fmt(m.bus)} bus, kapasitas ${fmt(m.kap)}). ${tautan(m.rute, m.trip)}` });
+  // 5. Berapa banyak yang melebihi kapasitas, rute mana paling sering
+  if (DLF.length) {
+    const perRute = {};
+    H.lebihRute.forEach(c => perRute[c.rute] = (perRute[c.rute] || 0) + 1);
+    const terbanyak = Object.entries(perRute).sort((x, y) => y[1] - x[1])[0];
+    L.push({ ikon: "⚠️", warna: H.lebihRute.length ? "merah" : "hijau", teks: H.lebihRute.length
+      ? `<b>${fmt(H.lebihRute.length)}</b> segmen-jam rute melebihi kapasitas, dan <b>${fmt(H.hampirRute.length)}</b> sudah di atas ${BATAS_HAMPIR}%. ` +
+        `Paling sering terjadi di <b>rute ${esc(terbanyak[0])}</b> (${terbanyak[1]} segmen-jam). ${tautan(terbanyak[0], "")}`
+      : `Tidak ada segmen yang melebihi kapasitas pada ${namaPeriode()}; ${fmt(H.hampirRute.length)} segmen-jam sudah di atas ${BATAS_HAMPIR}%.` });
+  }
+  // 6. Penuh di luar jam puncak (hanya saat melihat semua jam)
+  if (periode === "semua" && H.lebihLuarPuncak.length) {
+    const c = H.lebihLuarPuncak[0];
+    L.push({ ikon: "🌙", warna: "oranye", teks:
+      `<b>${fmt(H.lebihLuarPuncak.length)}</b> dari ${fmt(H.lebihRute.length)} segmen-jam yang melebihi kapasitas terjadi <b>di luar jam puncak</b>. ` +
+      `Contoh: rute ${esc(c.rute)}, ${esc(c.dari)} → ${esc(c.ke)} pukul ${c.jam}: ${pct(c.lf)} dengan hanya ${fmt(c.load)} penumpang dan ${fmt(c.bus)} bus. ` +
+      `Penumpangnya tidak banyak, tetapi armadanya juga sangat sedikit, jadi frekuensi di jam itu mungkin terlalu jarang. ${tautan(c.rute, c.trip)}` });
+  }
+  // 7. Redistribusi vs kekurangan kapasitas koridor
+  if (DLF.length && (H.redistribusi.length || H.lebihKoridor.length)) {
+    let t = "";
+    if (H.redistribusi.length) {
+      const r = H.redistribusi[0];
+      t += `<b>${fmt(H.redistribusi.length)}</b> segmen-jam penuh di tingkat rute tetapi koridornya masih di bawah ${BATAS_HAMPIR}%: ` +
+           `rute lain di segmen yang sama masih punya ruang, jadi ini kandidat penyesuaian armada/jadwal antar rute (contoh: rute ${esc(r.rute)}, ${esc(r.dari)} → ${esc(r.ke)} pukul ${r.jam}: rute ${pct(r.lf)}, koridor ${pct(r.lfT)}). `;
+    }
+    if (H.lebihKoridor.length) {
+      const k = [...H.lebihKoridor].sort((x, y) => y.lf - x.lf)[0];
+      t += `<b>${fmt(H.lebihKoridor.length)}</b> segmen-jam sudah penuh di tingkat koridor (semua rute digabung ≥100%), terparah <b>${esc(k.dari)} → ${esc(k.ke)}</b> pukul ${k.jam} (${pct(k.lf)}): di sini yang dibutuhkan tambahan kapasitas, bukan sekadar redistribusi.`;
+    }
+    L.push({ ikon: "🔀", warna: "oranye", teks: t });
+  }
+  return L;
+}
+
+// ---------- Grafik: pola sepanjang hari ----------
+function gambarWaktu(H) {
+  const w = Object.keys(H.slot).sort();
+  const shapes = [];
+  Object.entries(PUNCAK).forEach(([k, p]) => {
+    const idx = w.map((x, i) => [x, i]).filter(([x]) => jamKe(x) >= p.dari && jamKe(x) < p.sampai).map(([, i]) => i);
+    if (!idx.length) return;
+    const aktif = periode === k;
+    shapes.push({ type: "rect", xref: "x", yref: "paper", x0: idx[0] - 0.5, x1: idx[idx.length - 1] + 0.5, y0: 0, y1: 1,
+                  fillcolor: aktif ? "rgba(10,94,72,0.16)" : "rgba(10,94,72,0.06)", line: { width: 0 }, layer: "below" });
+  });
+  const anotasi = Object.entries(PUNCAK).map(([k, p]) => {
+    const idx = w.findIndex(x => jamKe(x) >= p.dari);
+    return { xref: "x", yref: "paper", x: idx - 0.4, y: 1, xanchor: "left", yanchor: "top", showarrow: false,
+             text: p.nama, font: { size: 11, color: WARNA_LOAD } };
+  });
+  Plotly.react("grafikWaktu", [
+    { name: "Tap in", type: "scatter", mode: "lines", x: w, y: w.map(x => H.slot[x].naik), line: { color: WARNA_NAIK, width: 2.5, shape: "spline", smoothing: 0.5 },
+      fill: "tozeroy", fillcolor: "rgba(13,47,102,0.08)", hovertemplate: "%{y:,} tap in<extra></extra>" },
+    { name: "Tap out", type: "scatter", mode: "lines", x: w, y: w.map(x => H.slot[x].turun), line: { color: WARNA_TURUN, width: 2.5, dash: "dot", shape: "spline", smoothing: 0.5 },
+      hovertemplate: "%{y:,} tap out<extra></extra>" }
+  ], {
+    margin: { t: 30, r: 10, b: 40, l: 60 }, hovermode: "x unified", shapes, annotations: anotasi,
+    legend: { orientation: "h", x: 1, xanchor: "right", y: 1.12 },
+    xaxis: { type: "category", tickangle: 0, dtick: 2, showgrid: false },
+    yaxis: { title: "Penumpang per 30 menit", gridcolor: "#e4e7eb", tickformat: ",d", rangemode: "tozero" },
+    separators: ",.", plot_bgcolor: "#fff", paper_bgcolor: "#fff"
+  }, { responsive: true, displayModeBar: false });
+}
+
+// ---------- Grafik: halte tersibuk ----------
+function gambarTopHalte(H) {
+  const bar = (id, daftar, kolom, warna, judul) => {
+    const d = [...daftar].reverse();
+    Plotly.react(id, [{
+      type: "bar", orientation: "h", y: d.map(h => h.nama), x: d.map(h => h[kolom]), marker: { color: warna },
+      text: d.map(h => fmt(h[kolom])), textposition: "outside", cliponaxis: false,
+      customdata: d.map(h => h.rute.join(", ")),
+      hovertemplate: "<b>%{y}</b><br>%{x:,} orang<br>Rute: %{customdata}<extra></extra>"
+    }], {
+      title: { text: judul, font: { size: 14 }, x: 0, xanchor: "left" },
+      margin: { t: 36, r: 50, b: 30, l: 10 },
+      yaxis: { automargin: true, type: "category" }, xaxis: { showgrid: true, gridcolor: "#e4e7eb", tickformat: ",d" },
+      separators: ",.", plot_bgcolor: "#fff", paper_bgcolor: "#fff"
+    }, { responsive: true, displayModeBar: false });
+  };
+  bar("topNaik", H.topNaik, "naik", WARNA_NAIK, `Tap in terbanyak (top ${TOP_N})`);
+  bar("topTurun", H.topTurun, "turun", WARNA_TURUN, `Tap out terbanyak (top ${TOP_N})`);
+}
+
+// ---------- Heatmap: rute × jam (selalu sepanjang hari) ----------
+function gambarHeatmap() {
+  if (!DLF.length) { $("grafikHeatmap").innerHTML = `<p class="kosong">${FILE_LF} belum ada / tidak terbaca.</p>`; return; }
+  const sel = {};
+  // load factor rute tertinggi di segmen mana pun, per rute per jam
+  const per = {};
+  DLF.forEach(r => {
+    const k = [r.rute, r.trip, r.urutan, r.jam].join("|");
+    const c = (per[k] ??= { rute: r.rute, trip: r.trip, jam: r.jam, dari: r.dari, ke: r.ke, load: 0, kap: 0 });
+    c.load += r.load; c.kap += r.kap;
+  });
+  Object.values(per).forEach(c => {
+    if (c.kap <= 0) return;
+    const lf = 100 * c.load / c.kap, k = c.rute + "|" + c.jam;
+    if (!sel[k] || lf > sel[k].lf) sel[k] = { ...c, lf };
+  });
+  const rute = [...new Set(DLF.map(r => r.rute))].sort((a, b) => b.localeCompare(a, "id", { numeric: true }));
+  const jam = [...new Set(DLF.map(r => r.jam))].sort();
+  const z = rute.map(r => jam.map(j => sel[r + "|" + j]?.lf ?? null));
+  const teks = rute.map(r => jam.map(j => { const c = sel[r + "|" + j]; return c ? pct(c.lf) : ""; }));
+  const info = rute.map(r => jam.map(j => { const c = sel[r + "|" + j]; return c ? `${c.trip}<br>${c.dari} → ${c.ke}` : "tidak ada data"; }));
+  const zmax = Math.max(130, ...z.flat().filter(v => v != null));
+  const p = v => v / zmax;
+  // Warna bertingkat: biasa (abu-biru) → mulai padat 80% (kuning) → hampir penuh 90% (oranye) → >100% (merah)
+  const skala = [[0, "#f1f5f9"], [p(80), "#9fb3c8"], [p(80), "#fde68a"], [p(90), "#fde68a"],
+                 [p(90), "#fb923c"], [p(100), "#fb923c"], [p(100), "#dc2626"], [1, "#7f1d1d"]];
+  Plotly.react("grafikHeatmap", [{
+    type: "heatmap", x: jam, y: rute.map(r => "Rute " + r), z, zmin: 0, zmax, colorscale: skala, xgap: 2, ygap: 2,
+    text: teks, texttemplate: "%{text}", textfont: { size: 11 }, customdata: info,
+    hovertemplate: "<b>%{y} · %{x}</b><br>Load factor tertinggi: %{text}<br>%{customdata}<extra></extra>",
+    colorbar: { title: { text: "LF", side: "top" }, ticksuffix: "%", len: 0.9, thickness: 12,
+                tickvals: [0, 50, 80, 90, 100, Math.round(zmax)] }
+  }], {
+    margin: { t: 10, r: 10, b: 40, l: 70 }, xaxis: { type: "category", side: "bottom" }, yaxis: { type: "category" },
+    plot_bgcolor: "#fff", paper_bgcolor: "#fff"
+  }, { responsive: true, displayModeBar: false });
+  // klik kotak -> buka rute itu di halaman detail
+  $("grafikHeatmap").on("plotly_click", ev => {
+    const pt = ev.points[0]; const r = String(pt.y).replace(/^Rute /, "");
+    const c = sel[r + "|" + pt.x]; location.href = `index.html?rute=${encodeURIComponent(r)}${c ? "&trip=" + encodeURIComponent(c.trip) : ""}`;
+  });
+}
+
+// ---------- Tabel ----------
+function isiTabel(H) {
+  const tabel = (id, kolom, baris, kosong) => {
+    $(id).innerHTML = baris.length
+      ? `<table><thead><tr>${kolom.map(k => `<th class="${k.angka ? "angka" : ""}">${k.judul}</th>`).join("")}</tr></thead>
+         <tbody>${baris.map(b => `<tr>${kolom.map(k => `<td class="${k.angka ? "angka" : ""}">${k.isi(b)}</td>`).join("")}</tr>`).join("")}</tbody></table>`
+      : `<p class="kosong">${kosong}</p>`;
+  };
+  const tanpaData = DLF.length ? "Tidak ada pada periode ini." : FILE_LF + " belum ada / tidak terbaca.";
+
+  tabel("tabelLfRute", [
+    { judul: "Rute", isi: c => `<b>${esc(c.rute)}</b><br><span class="catatan">${esc(c.trip)}</span>` },
+    { judul: "Segmen", isi: c => `${esc(c.dari)} → ${esc(c.ke)}` },
+    { judul: "Jam", isi: c => c.jam },
+    { judul: "LF", angka: true, isi: c => lencana(c.lf) },
+    { judul: "Penumpang / bus", angka: true, isi: c => `${fmt(c.load)} / ${fmt(c.bus)}` },
+    { judul: "", isi: c => tautan(c.rute, c.trip) }
+  ], H.topLfRute, tanpaData);
+
+  tabel("tabelLfTotal", [
+    { judul: "Segmen", isi: c => `${esc(c.dari)} → ${esc(c.ke)}` },
+    { judul: "Jam", isi: c => c.jam },
+    { judul: "Rute yang lewat", isi: c => c.rute.map(esc).join(", ") },
+    { judul: "LF", angka: true, isi: c => lencana(c.lf) },
+    { judul: "Penumpang / bus", angka: true, isi: c => `${fmt(c.loadT)} / ${fmt(c.busT)}` }
+  ], H.topLfKoridor, tanpaData);
+
+  tabel("tabelRedistribusi", [
+    { judul: "Rute", isi: c => `<b>${esc(c.rute)}</b>` },
+    { judul: "Segmen", isi: c => `${esc(c.dari)} → ${esc(c.ke)}` },
+    { judul: "Jam", isi: c => c.jam },
+    { judul: "LF rute", angka: true, isi: c => lencana(c.lf) },
+    { judul: "LF koridor", angka: true, isi: c => lencana(c.lfT) },
+    { judul: "", isi: c => tautan(c.rute, c.trip) }
+  ], H.redistribusi.slice(0, TOP_N), DLF.length ? "Tidak ada pada periode ini." : tanpaData);
+
+  tabel("tabelKoridor", [
+    { judul: "Segmen", isi: c => `${esc(c.dari)} → ${esc(c.ke)}` },
+    { judul: "Jam", isi: c => c.jam },
+    { judul: "Rute yang lewat", isi: c => c.rute.map(esc).join(", ") },
+    { judul: "LF koridor", angka: true, isi: c => lencana(c.lf) },
+    { judul: "Penumpang / kapasitas", angka: true, isi: c => `${fmt(c.loadT)} / ${fmt(c.kapT)}` }
+  ], [...H.lebihKoridor].sort((a, b) => b.lf - a.lf).slice(0, TOP_N), DLF.length ? "Tidak ada pada periode ini." : tanpaData);
+
+  tabel("tabelRute", [
+    { judul: "Rute", isi: x => `<b>${esc(x.rute)}</b>` },
+    { judul: "Trip", angka: true, isi: x => x.trip.length },
+    { judul: "Tap in", angka: true, isi: x => fmt(x.naik) },
+    { judul: "Tap out", angka: true, isi: x => fmt(x.turun) },
+    { judul: "Slot tersibuk", isi: x => x.slotMaks ? `${x.slotMaks[0]}–${tambah30(x.slotMaks[0])} <span class="catatan">(${fmt(x.slotMaks[1])})</span>` : "-" },
+    { judul: "LF tertinggi", isi: x => x.lfMaks ? `${lencana(x.lfMaks.lf)} <span class="catatan">${esc(x.lfMaks.dari)} → ${esc(x.lfMaks.ke)}, ${x.lfMaks.jam}</span>` : "-" },
+    { judul: "≥100%", angka: true, isi: x => x.lebih ? `<b style="color:#910425">${x.lebih}</b>` : "0" },
+    { judul: "≥90%", angka: true, isi: x => x.hampir },
+    { judul: "", isi: x => tautan(x.rute, "") }
+  ], H.rute, "Tidak ada data.");
+}
+</script>
+</body>
+</html>
