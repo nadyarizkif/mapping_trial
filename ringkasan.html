@@ -53,9 +53,16 @@
   .lencana { display: inline-block; padding: 1px 7px; border-radius: 10px; font-weight: 600; font-size: 12px; }
   .l-merah { background: #fde2e4; color: #910425; } .l-oranye { background: #ffedd5; color: #b45309; }
   .l-kuning { background: #fef9c3; color: #8a6d00; } .l-biasa { background: #eef2f7; color: #334e68; }
+  .judul-baris { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .judul-baris h2 { margin: 0; }
+  .pilih-mode { display: inline-flex; border: 1px solid #cbd2d9; border-radius: 6px; overflow: hidden; }
+  .pilih-mode button { background: #fff; color: #1f2933; border: 0; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+  .pilih-mode button.aktif { background: #0d2f66; color: #fff; }
   .catatan { font-size: 12px; color: #616e7c; margin: 8px 0 0; }
   .kosong { color: #616e7c; font-size: 13px; padding: 8px 0; }
-  #grafikWaktu { height: 340px; } #grafikHeatmap { height: 320px; }
+  #grafikWaktu { height: 340px; } #grafikKapasitas { height: 380px; }
+  .alat-heatmap { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; font-size: 12px; color: #616e7c; }
+  .alat-heatmap button { background: #fff; color: #0d2f66; border: 1px solid #0d2f66; border-radius: 6px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
   #topNaik, #topTurun { height: 380px; }
   @media (max-width: 800px) { .dua, .kpis { grid-template-columns: 1fr; } }
 </style>
@@ -77,11 +84,6 @@
 
 <main>
   <section>
-    <h2>Insight utama <span id="judulPeriode">(semua jam)</span></h2>
-    <ul class="insight" id="daftarInsight"><li data-ikon="⏳">Memuat data…</li></ul>
-  </section>
-
-  <section>
     <div class="kpis">
       <div class="kpi"><div class="label">Total tap in</div><div class="value" id="kTapIn">-</div><div class="sub" id="kTapInSub"></div></div>
       <div class="kpi out"><div class="label">Total tap out</div><div class="value" id="kTapOut">-</div><div class="sub" id="kTapOutSub"></div></div>
@@ -98,7 +100,16 @@
   </section>
 
   <section>
-    <h2>Halte tersibuk <span>(semua rute digabung, per nama halte)</span></h2>
+    <h2>Permintaan vs kapasitas <span>(per jam, rute yang punya data kapasitas)</span></h2>
+    <div class="card">
+      <div id="grafikKapasitas"></div>
+      <p class="catatan" id="catatanKapasitas"></p>
+    </div>
+  </section>
+
+  <section>
+    <div class="judul-baris"><h2>Halte tersibuk <span>(semua rute digabung, per nama halte)</span></h2>
+      <div class="pilih-mode"><button data-m="total" class="aktif">Total periode</button><button data-m="slot">Maks per 30 menit</button></div></div>
     <div class="dua">
       <div class="card"><div id="topNaik"></div></div>
       <div class="card"><div id="topTurun"></div></div>
@@ -107,7 +118,10 @@
 
   <section>
     <h2>Kapan setiap rute paling penuh? <span>(load factor rute tertinggi di segmen mana pun, per jam; klik kotak untuk membuka rutenya)</span></h2>
-    <div class="card"><div id="grafikHeatmap"></div></div>
+    <div class="card">
+      <div class="alat-heatmap"><span id="infoHeatmap"></span><button id="tombolHeatmap" style="display:none"></button></div>
+      <div id="grafikHeatmap"></div>
+    </div>
   </section>
 
   <section>
@@ -163,6 +177,8 @@ const PUNCAK = {
 const BATAS_HAMPIR = 90;   // % "hampir penuh"
 const BATAS_PENUH  = 100;  // % "melebihi kapasitas"
 const TOP_N = 10;          // jumlah baris di daftar teratas
+const HEATMAP_RUTE = 20;   // jumlah rute terpadat yang ditampilkan di heatmap (tombol untuk menampilkan semua)
+const HEATMAP_MAKS = 150;  // batas atas skala warna heatmap; nilai di atasnya tetap merah tua (angka aslinya tetap tampil)
 
 const WARNA_NAIK = "#0d2f66", WARNA_TURUN = "#910425", WARNA_LOAD = "#0a5e48";
 
@@ -206,7 +222,7 @@ let periode = "semua";
 (async function mulai() {
   const [h1, h2, h3] = await Promise.all([bacaCSV(FILE_DATA), bacaCSV(FILE_LOAD), bacaCSV(FILE_LF)]);
   if (!h1 || !(h1.meta.fields || []).includes(KOLOM_NAIK)) {
-    $("daftarInsight").innerHTML = `<li data-ikon="⚠️">${FILE_DATA} tidak terbaca. Kalau dibuka langsung dari komputer, jalankan lewat GitHub Pages atau 'python -m http.server'.</li>`;
+    document.querySelector("main").insertAdjacentHTML("afterbegin", `<p class="kosong">${FILE_DATA} tidak terbaca. Kalau dibuka langsung dari komputer, jalankan lewat GitHub Pages atau 'python -m http.server'.</p>`);
     return;
   }
   D30 = h1.data.map(r => ({
@@ -273,14 +289,24 @@ function hitung() {
   });
 
   // per halte (semua rute digabung menurut nama halte)
+  // per halte: total periode, dan slot 30 menit tersibuknya
   const halte = {};
   d30.forEach(r => {
-    const h = (halte[r.halte] ??= { naik: 0, turun: 0, rute: new Set() });
+    const h = (halte[r.halte] ??= { naik: 0, turun: 0, rute: new Set(), slot: {} });
     h.naik += r.naik; h.turun += r.turun; h.rute.add(r.rute);
+    const sl = (h.slot[r.waktu] ??= { naik: 0, turun: 0 }); sl.naik += r.naik; sl.turun += r.turun;
   });
-  H.halte = Object.entries(halte).map(([nama, v]) => ({ nama, ...v, rute: [...v.rute] }));
+  H.halte = Object.entries(halte).map(([nama, v]) => {
+    const sl = Object.entries(v.slot);
+    const mIn = sl.reduce((a, b) => b[1].naik > a[1].naik ? b : a, sl[0]);
+    const mOut = sl.reduce((a, b) => b[1].turun > a[1].turun ? b : a, sl[0]);
+    return { nama, naik: v.naik, turun: v.turun, rute: [...v.rute],
+             naikSlot: mIn[1].naik, naikJam: mIn[0], turunSlot: mOut[1].turun, turunJam: mOut[0] };
+  });
   H.topNaik = [...H.halte].sort((a, b) => b.naik - a.naik).slice(0, TOP_N);
   H.topTurun = [...H.halte].sort((a, b) => b.turun - a.turun).slice(0, TOP_N);
+  H.topNaikSlot = [...H.halte].sort((a, b) => b.naikSlot - a.naikSlot).slice(0, TOP_N);
+  H.topTurunSlot = [...H.halte].sort((a, b) => b.turunSlot - a.turunSlot).slice(0, TOP_N);
 
   // --- Load (penumpang di dalam bus) per segmen per rute/trip, dijumlah dalam periode ---
   const seg = {};
@@ -321,6 +347,38 @@ function hitung() {
   H.redistribusi = H.lfRute.filter(c => c.lf >= BATAS_PENUH && c.lfT != null && c.lfT < BATAS_HAMPIR)
                            .sort((a, b) => (b.lf - b.lfT) - (a.lf - a.lfT));
 
+  // --- Permintaan vs kapasitas per jam (sepanjang hari) ---
+  // Kapasitas yang ditawarkan per rute/trip per jam = kapasitas di segmen (n_bus × kapasitas bus; sama di sepanjang trip,
+  // jadi diambil nilai tertingginya). Penumpang di segmen terpadat = load tertinggi di trip itu pada jam itu.
+  const rtj = {};
+  DLF.forEach(r => {
+    const k = [r.rute, r.trip, r.urutan, r.jam].join("|");
+    const c = (rtj[k] ??= { rute: r.rute, trip: r.trip, jam: r.jam, load: 0, kap: 0, bus: 0 });
+    c.load += r.load; c.kap += r.kap; c.bus += r.bus;
+  });
+  const perTripJam = {};
+  Object.values(rtj).forEach(c => {
+    if (c.kap <= 0) return;
+    const k = c.rute + "|" + c.trip + "|" + c.jam;
+    const t = (perTripJam[k] ??= { jam: c.jam, kap: 0, loadMaks: 0, bus: 0 });
+    t.kap = Math.max(t.kap, c.kap); t.bus = Math.max(t.bus, c.bus); t.loadMaks = Math.max(t.loadMaks, c.load);
+  });
+  const ruteBerkapasitas = new Set(Object.values(rtj).filter(c => c.kap > 0).map(c => c.rute));
+  const kj = {};
+  Object.values(perTripJam).forEach(t => {
+    const x = (kj[t.jam] ??= { kap: 0, loadMaks: 0, bus: 0, tapIn: 0 });
+    x.kap += t.kap; x.loadMaks += t.loadMaks; x.bus += t.bus;
+  });
+  D30.filter(r => ruteBerkapasitas.has(r.rute)).forEach(r => {
+    const j = formatJam(jamKe(r.waktu));
+    (kj[j] ??= { kap: 0, loadMaks: 0, bus: 0, tapIn: 0 }).tapIn += r.naik;
+  });
+  H.kapasitasJam = kj;
+  H.jumlahRuteKap = ruteBerkapasitas.size;
+  const rasio = Object.entries(kj).filter(([j, x]) => x.kap > 0 && dalamPeriode(j))
+    .map(([j, x]) => ({ jam: j, ...x, lf: 100 * x.loadMaks / x.kap }));
+  H.jamRasioMaks = rasio.sort((a, b) => b.lf - a.lf)[0];
+
   // --- Per rute ---
   const rute = {};
   d30.forEach(r => {
@@ -342,7 +400,6 @@ function hitung() {
 // =====================================================================
 function tampilkan() {
   const H = hitung();
-  $("judulPeriode").textContent = `(${namaPeriode()})`;
 
   // ---------- KPI ----------
   $("kTapIn").textContent = fmt(H.tapIn);
@@ -362,70 +419,11 @@ function tampilkan() {
   $("kLebih").textContent = DLF.length ? `${fmt(H.lebihRute.length)} rute · ${fmt(H.lebihKoridor.length)} koridor` : "-";
   $("kLebihSub").textContent = DLF.length ? `dari ${fmt(H.lfRute.length)} segmen-jam rute · ≥${BATAS_HAMPIR}%: ${fmt(H.hampirRute.length)}` : "";
 
-  // ---------- Insight (kalimat otomatis) ----------
-  $("daftarInsight").innerHTML = buatInsight(H).map(i => `<li class="${i.warna}" data-ikon="${i.ikon}">${i.teks}</li>`).join("");
 
   gambarWaktu(H);
+  gambarKapasitas(H);
   gambarTopHalte(H);
   isiTabel(H);
-}
-
-function buatInsight(H) {
-  const L = [];
-  // 1. Kapan permintaan memuncak
-  if (H.slotTersibuk) {
-    const [w, v] = H.slotTersibuk;
-    let t = `Permintaan tertinggi${periode === "semua" ? "" : " di " + namaPeriode()} terjadi pukul <b>${w}–${tambah30(w)}</b> dengan <b>${fmt(v.naik)}</b> tap in di seluruh jaringan.`;
-    if (periode === "semua") t += ` Puncak pagi (${formatJam(PUNCAK.pagi.dari)}–${formatJam(PUNCAK.pagi.sampai)}) menyumbang <b>${pct1(H.porsiPuncak.pagi)}</b> dan puncak sore (${formatJam(PUNCAK.sore.dari)}–${formatJam(PUNCAK.sore.sampai)}) <b>${pct1(H.porsiPuncak.sore)}</b> dari tap in harian.`;
-    L.push({ ikon: "🕒", warna: "hijau", teks: t });
-  }
-  // 2. Halte tersibuk
-  const a = H.topNaik[0], b = H.topTurun[0];
-  if (a && b) L.push({ ikon: "🚏", warna: "biru", teks:
-    `Halte dengan tap in terbanyak adalah <b>${esc(a.nama)}</b> (${fmt(a.naik)}, ${pct1(100 * a.naik / (H.tapIn || 1))} dari total), ` +
-    `sedangkan tap out terbanyak di <b>${esc(b.nama)}</b> (${fmt(b.turun)}).` +
-    (a.nama === b.nama ? " Halte ini menjadi titik naik sekaligus turun utama." : "") });
-  // 3. Segmen dengan penumpang terbanyak di dalam bus
-  if (H.segLoadTop) { const s = H.segLoadTop; L.push({ ikon: "👥", warna: "biru", teks:
-    `Segmen yang dilewati penumpang terbanyak adalah <b>${esc(s.dari)} → ${esc(s.ke)}</b> di rute ${esc(s.rute)} (${esc(s.trip)}), dengan <b>${fmt(s.load)}</b> penumpang di dalam bus. ${tautan(s.rute, s.trip)}` }); }
-  // 4. Load factor tertinggi
-  const m = H.topLfRute[0];
-  if (m) L.push({ ikon: m.lf >= BATAS_PENUH ? "🔴" : "🟠", warna: m.lf >= BATAS_PENUH ? "merah" : "oranye", teks:
-    `Load factor tertinggi: <b>${pct(m.lf)}</b> di rute <b>${esc(m.rute)}</b> (${esc(m.trip)}), segmen <b>${esc(m.dari)} → ${esc(m.ke)}</b> pukul ${m.jam} ` +
-    `(${fmt(m.load)} penumpang, ${fmt(m.bus)} bus, kapasitas ${fmt(m.kap)}). ${tautan(m.rute, m.trip)}` });
-  // 5. Berapa banyak yang melebihi kapasitas, rute mana paling sering
-  if (DLF.length) {
-    const perRute = {};
-    H.lebihRute.forEach(c => perRute[c.rute] = (perRute[c.rute] || 0) + 1);
-    const terbanyak = Object.entries(perRute).sort((x, y) => y[1] - x[1])[0];
-    L.push({ ikon: "⚠️", warna: H.lebihRute.length ? "merah" : "hijau", teks: H.lebihRute.length
-      ? `<b>${fmt(H.lebihRute.length)}</b> segmen-jam rute melebihi kapasitas, dan <b>${fmt(H.hampirRute.length)}</b> sudah di atas ${BATAS_HAMPIR}%. ` +
-        `Paling sering terjadi di <b>rute ${esc(terbanyak[0])}</b> (${terbanyak[1]} segmen-jam). ${tautan(terbanyak[0], "")}`
-      : `Tidak ada segmen yang melebihi kapasitas pada ${namaPeriode()}; ${fmt(H.hampirRute.length)} segmen-jam sudah di atas ${BATAS_HAMPIR}%.` });
-  }
-  // 6. Penuh di luar jam puncak (hanya saat melihat semua jam)
-  if (periode === "semua" && H.lebihLuarPuncak.length) {
-    const c = H.lebihLuarPuncak[0];
-    L.push({ ikon: "🌙", warna: "oranye", teks:
-      `<b>${fmt(H.lebihLuarPuncak.length)}</b> dari ${fmt(H.lebihRute.length)} segmen-jam yang melebihi kapasitas terjadi <b>di luar jam puncak</b>. ` +
-      `Contoh: rute ${esc(c.rute)}, ${esc(c.dari)} → ${esc(c.ke)} pukul ${c.jam}: ${pct(c.lf)} dengan hanya ${fmt(c.load)} penumpang dan ${fmt(c.bus)} bus. ` +
-      `Penumpangnya tidak banyak, tetapi armadanya juga sangat sedikit, jadi frekuensi di jam itu mungkin terlalu jarang. ${tautan(c.rute, c.trip)}` });
-  }
-  // 7. Redistribusi vs kekurangan kapasitas koridor
-  if (DLF.length && (H.redistribusi.length || H.lebihKoridor.length)) {
-    let t = "";
-    if (H.redistribusi.length) {
-      const r = H.redistribusi[0];
-      t += `<b>${fmt(H.redistribusi.length)}</b> segmen-jam penuh di tingkat rute tetapi koridornya masih di bawah ${BATAS_HAMPIR}%: ` +
-           `rute lain di segmen yang sama masih punya ruang, jadi ini kandidat penyesuaian armada/jadwal antar rute (contoh: rute ${esc(r.rute)}, ${esc(r.dari)} → ${esc(r.ke)} pukul ${r.jam}: rute ${pct(r.lf)}, koridor ${pct(r.lfT)}). `;
-    }
-    if (H.lebihKoridor.length) {
-      const k = [...H.lebihKoridor].sort((x, y) => y.lf - x.lf)[0];
-      t += `<b>${fmt(H.lebihKoridor.length)}</b> segmen-jam sudah penuh di tingkat koridor (semua rute digabung ≥100%), terparah <b>${esc(k.dari)} → ${esc(k.ke)}</b> pukul ${k.jam} (${pct(k.lf)}): di sini yang dibutuhkan tambahan kapasitas, bukan sekadar redistribusi.`;
-    }
-    L.push({ ikon: "🔀", warna: "oranye", teks: t });
-  }
-  return L;
 }
 
 // ---------- Grafik: pola sepanjang hari ----------
@@ -458,67 +456,167 @@ function gambarWaktu(H) {
   }, { responsive: true, displayModeBar: false });
 }
 
-// ---------- Grafik: halte tersibuk ----------
+// ---------- Grafik: permintaan vs kapasitas ----------
+function gambarKapasitas(H) {
+  const kj = H.kapasitasJam;
+  const jam = Object.keys(kj).sort();
+  if (!DLF.length || !jam.some(j => kj[j].kap > 0)) {
+    $("grafikKapasitas").innerHTML = `<p class="kosong">${FILE_LF} belum ada / tidak punya data kapasitas.</p>`;
+    $("catatanKapasitas").textContent = ""; return;
+  }
+  const shapes = [], annotations = [];
+  Object.entries(PUNCAK).forEach(([k, p]) => {
+    const idx = jam.map((x, i) => [x, i]).filter(([x]) => jamKe(x) >= p.dari && jamKe(x) < p.sampai).map(([, i]) => i);
+    if (!idx.length) return;
+    shapes.push({ type: "rect", xref: "x", yref: "paper", x0: idx[0] - 0.5, x1: idx[idx.length - 1] + 0.5, y0: 0, y1: 1,
+                  fillcolor: periode === k ? "rgba(10,94,72,0.16)" : "rgba(10,94,72,0.06)", line: { width: 0 }, layer: "below" });
+    annotations.push({ xref: "x", yref: "paper", x: idx[0] - 0.4, y: 1, xanchor: "left", yanchor: "top", showarrow: false,
+                       text: p.nama, font: { size: 11, color: WARNA_LOAD } });
+  });
+  const ratio = (a, b) => b > 0 ? pct(100 * a / b) : "-";
+  const hover = jam.map(j => { const x = kj[j];
+    return `Kapasitas ditawarkan: <b>${fmt(x.kap)}</b> (${fmt(x.bus)} bus)<br>` +
+           `Tap in: <b>${fmt(x.tapIn)}</b> · ${ratio(x.tapIn, x.kap)} dari kapasitas<br>` +
+           `Penumpang di segmen terpadat: <b>${fmt(x.loadMaks)}</b> · <b>${ratio(x.loadMaks, x.kap)}</b> dari kapasitas`; });
+  Plotly.react("grafikKapasitas", [
+    { name: "Kapasitas ditawarkan", type: "bar", x: jam, y: jam.map(j => kj[j].kap), width: 0.75,
+      marker: { color: "rgba(100,116,139,0.25)", line: { color: "#64748b", width: 1 } },
+      customdata: hover, hovertemplate: "%{customdata}<extra></extra>" },
+    { name: "Tap in", type: "scatter", mode: "lines+markers", x: jam, y: jam.map(j => kj[j].tapIn),
+      line: { color: WARNA_NAIK, width: 2.5, shape: "spline", smoothing: 0.5 }, marker: { size: 5 }, hoverinfo: "skip" },
+    { name: "Penumpang di segmen terpadat", type: "scatter", mode: "lines+markers", x: jam, y: jam.map(j => kj[j].loadMaks),
+      line: { color: "#d9480f", width: 2.5, dash: "dash", shape: "spline", smoothing: 0.5 }, marker: { size: 5 }, hoverinfo: "skip" }
+  ], {
+    margin: { t: 30, r: 10, b: 40, l: 60 }, hovermode: "x unified", shapes, annotations,
+    legend: { orientation: "h", x: 1, xanchor: "right", y: 1.14 },
+    xaxis: { type: "category", dtick: 2, showgrid: false },
+    yaxis: { title: "Penumpang / tempat per jam", gridcolor: "#e4e7eb", tickformat: ",d", rangemode: "tozero" },
+    separators: ",.", plot_bgcolor: "#fff", paper_bgcolor: "#fff"
+  }, { responsive: true, displayModeBar: false });
+  const m = H.jamRasioMaks;
+  $("catatanKapasitas").innerHTML =
+    `Kapasitas ditawarkan = jumlah bus × kapasitas bus, dijumlah untuk semua rute dan trip pada jam itu (${H.jumlahRuteKap} rute yang punya data kapasitas). ` +
+    `Satu tempat duduk/berdiri bisa dipakai beberapa penumpang secara bergantian sepanjang rute, jadi tap in boleh melebihi kapasitas. ` +
+    `Yang sebaiknya dibandingkan dengan kapasitas adalah <b>penumpang di segmen terpadat</b>.` +
+    (m ? ` Rasio tertinggi${periode === "semua" ? "" : " di " + namaPeriode()}: <b>${pct(m.lf)}</b> pukul ${m.jam}.` : "");
+}
+
+// ---------- Grafik: halte tersibuk (total periode / maks per 30 menit) ----------
+let modeHalte = "total", hTerakhir = null;
 function gambarTopHalte(H) {
-  const bar = (id, daftar, kolom, warna, judul) => {
+  hTerakhir = H;
+  const perSlot = modeHalte === "slot";
+  const bar = (id, daftar, kolom, kolomJam, warna, judul) => {
     const d = [...daftar].reverse();
     Plotly.react(id, [{
       type: "bar", orientation: "h", y: d.map(h => h.nama), x: d.map(h => h[kolom]), marker: { color: warna },
-      text: d.map(h => fmt(h[kolom])), textposition: "outside", cliponaxis: false,
-      customdata: d.map(h => h.rute.join(", ")),
-      hovertemplate: "<b>%{y}</b><br>%{x:,} orang<br>Rute: %{customdata}<extra></extra>"
+      // mode per 30 menit: tampilkan juga jam slotnya, mis. "3.210 · 07:30–08:00"
+      text: d.map(h => perSlot ? `${fmt(h[kolom])} · ${h[kolomJam]}–${tambah30(h[kolomJam])}` : fmt(h[kolom])),
+      textposition: "outside", cliponaxis: false,
+      customdata: d.map(h => [h.rute.join(", "), perSlot ? `${h[kolomJam]}–${tambah30(h[kolomJam])}` : ""]),
+      hovertemplate: perSlot ? "<b>%{y}</b><br>%{x:,} orang dalam 30 menit (%{customdata[1]})<br>Rute: %{customdata[0]}<extra></extra>"
+                             : "<b>%{y}</b><br>%{x:,} orang<br>Rute: %{customdata[0]}<extra></extra>"
     }], {
       title: { text: judul, font: { size: 14 }, x: 0, xanchor: "left" },
-      margin: { t: 36, r: 50, b: 30, l: 10 },
+      margin: { t: 36, r: perSlot ? 120 : 50, b: 30, l: 10 },
       yaxis: { automargin: true, type: "category" }, xaxis: { showgrid: true, gridcolor: "#e4e7eb", tickformat: ",d" },
       separators: ",.", plot_bgcolor: "#fff", paper_bgcolor: "#fff"
     }, { responsive: true, displayModeBar: false });
   };
-  bar("topNaik", H.topNaik, "naik", WARNA_NAIK, `Tap in terbanyak (top ${TOP_N})`);
-  bar("topTurun", H.topTurun, "turun", WARNA_TURUN, `Tap out terbanyak (top ${TOP_N})`);
+  if (perSlot) {
+    bar("topNaik", H.topNaikSlot, "naikSlot", "naikJam", WARNA_NAIK, `Tap in terbanyak dalam satu slot 30 menit (top ${TOP_N})`);
+    bar("topTurun", H.topTurunSlot, "turunSlot", "turunJam", WARNA_TURUN, `Tap out terbanyak dalam satu slot 30 menit (top ${TOP_N})`);
+  } else {
+    bar("topNaik", H.topNaik, "naik", "", WARNA_NAIK, `Tap in terbanyak (top ${TOP_N})`);
+    bar("topTurun", H.topTurun, "turun", "", WARNA_TURUN, `Tap out terbanyak (top ${TOP_N})`);
+  }
 }
+document.querySelectorAll(".pilih-mode button").forEach(b => b.addEventListener("click", () => {
+  modeHalte = b.dataset.m;
+  document.querySelectorAll(".pilih-mode button").forEach(x => x.classList.toggle("aktif", x === b));
+  if (hTerakhir) gambarTopHalte(hTerakhir);
+}));
 
 // ---------- Heatmap: rute × jam (selalu sepanjang hari) ----------
+let heatmapSemua = false, heatmapSiap = false, heatmapSel = {};
 function gambarHeatmap() {
   if (!DLF.length) { $("grafikHeatmap").innerHTML = `<p class="kosong">${FILE_LF} belum ada / tidak terbaca.</p>`; return; }
-  const sel = {};
   // load factor rute tertinggi di segmen mana pun, per rute per jam
-  const per = {};
+  const per = {}, sel = {};
   DLF.forEach(r => {
     const k = [r.rute, r.trip, r.urutan, r.jam].join("|");
-    const c = (per[k] ??= { rute: r.rute, trip: r.trip, jam: r.jam, dari: r.dari, ke: r.ke, load: 0, kap: 0 });
-    c.load += r.load; c.kap += r.kap;
+    const c = (per[k] ??= { rute: r.rute, trip: r.trip, jam: r.jam, dari: r.dari, ke: r.ke, load: 0, kap: 0, bus: 0 });
+    c.load += r.load; c.kap += r.kap; c.bus += r.bus;
   });
   Object.values(per).forEach(c => {
     if (c.kap <= 0) return;
     const lf = 100 * c.load / c.kap, k = c.rute + "|" + c.jam;
     if (!sel[k] || lf > sel[k].lf) sel[k] = { ...c, lf };
   });
-  const rute = [...new Set(DLF.map(r => r.rute))].sort((a, b) => b.localeCompare(a, "id", { numeric: true }));
+  heatmapSel = sel;
+
+  // Ringkas per rute: berapa jam >=100%, dan nilai tertingginya -> untuk mengurutkan
+  const semuaRute = [...new Set(DLF.map(r => r.rute))];
   const jam = [...new Set(DLF.map(r => r.jam))].sort();
-  const z = rute.map(r => jam.map(j => sel[r + "|" + j]?.lf ?? null));
-  const teks = rute.map(r => jam.map(j => { const c = sel[r + "|" + j]; return c ? pct(c.lf) : ""; }));
-  const info = rute.map(r => jam.map(j => { const c = sel[r + "|" + j]; return c ? `${c.trip}<br>${c.dari} → ${c.ke}` : "tidak ada data"; }));
-  const zmax = Math.max(130, ...z.flat().filter(v => v != null));
-  const p = v => v / zmax;
-  // Warna bertingkat: biasa (abu-biru) → mulai padat 80% (kuning) → hampir penuh 90% (oranye) → >100% (merah)
+  const ringkas = semuaRute.map(r => {
+    const v = jam.map(j => sel[r + "|" + j]?.lf).filter(x => x != null);
+    return { rute: r, ada: v.length, lebih: v.filter(x => x >= BATAS_PENUH).length, maks: v.length ? Math.max(...v) : 0 };
+  });
+  const adaData = ringkas.filter(x => x.ada > 0)
+    .sort((a, b) => b.lebih - a.lebih || b.maks - a.maks || a.rute.localeCompare(b.rute, "id", { numeric: true }));
+  const tanpaData = ringkas.filter(x => !x.ada).map(x => x.rute);
+  const tampil = heatmapSemua ? adaData : adaData.slice(0, HEATMAP_RUTE);
+  const rute = tampil.map(x => x.rute);
+
+  // Teks & tombol di atas heatmap
+  $("infoHeatmap").innerHTML =
+    `Menampilkan ${heatmapSemua || adaData.length <= HEATMAP_RUTE ? "semua " + adaData.length : rute.length + " dari " + adaData.length} rute, diurutkan dari yang paling sering ≥100%.` +
+    (tanpaData.length ? ` <span title="${esc(tanpaData.join(", "))}">${tanpaData.length} rute tidak punya data kapasitas, jadi tidak ditampilkan.</span>` : "");
+  const tb = $("tombolHeatmap");
+  tb.style.display = adaData.length > HEATMAP_RUTE ? "" : "none";
+  tb.textContent = heatmapSemua ? `Tampilkan ${HEATMAP_RUTE} terpadat saja` : `Tampilkan semua ${adaData.length} rute`;
+
+  const z = rute.map(r => jam.map(j => { const v = sel[r + "|" + j]?.lf; return v == null ? null : Math.min(v, HEATMAP_MAKS); }));
+  const nyata = rute.map(r => jam.map(j => sel[r + "|" + j]?.lf ?? null));
+  const info = rute.map(r => jam.map(j => { const c = sel[r + "|" + j];
+    return c ? `Load factor tertinggi: <b>${pct(c.lf)}</b><br>${esc(c.trip)}<br>${esc(c.dari)} → ${esc(c.ke)}<br>${fmt(c.load)} penumpang · ${fmt(c.bus)} bus · kapasitas ${fmt(c.kap)}`
+             : "tidak ada data"; }));
+  // Angka di dalam kotak hanya kalau barisnya cukup tinggi untuk dibaca
+  const tinggiBaris = rute.length <= 30 ? 26 : 18;
+  const teks = rute.length <= 30 ? nyata.map(b => b.map(v => v == null ? "" : pct(v))) : null;
+
+  const p = v => v / HEATMAP_MAKS;
+  // Warna bertingkat: biasa (abu-biru) → mulai padat 80% (kuning) → hampir penuh 90% (oranye) → ≥100% (merah) → ≥150% merah tua
   const skala = [[0, "#f1f5f9"], [p(80), "#9fb3c8"], [p(80), "#fde68a"], [p(90), "#fde68a"],
                  [p(90), "#fb923c"], [p(100), "#fb923c"], [p(100), "#dc2626"], [1, "#7f1d1d"]];
+  const tinggi = Math.max(220, rute.length * tinggiBaris + 80);
+  $("grafikHeatmap").style.height = tinggi + "px";
   Plotly.react("grafikHeatmap", [{
-    type: "heatmap", x: jam, y: rute.map(r => "Rute " + r), z, zmin: 0, zmax, colorscale: skala, xgap: 2, ygap: 2,
-    text: teks, texttemplate: "%{text}", textfont: { size: 11 }, customdata: info,
-    hovertemplate: "<b>%{y} · %{x}</b><br>Load factor tertinggi: %{text}<br>%{customdata}<extra></extra>",
-    colorbar: { title: { text: "LF", side: "top" }, ticksuffix: "%", len: 0.9, thickness: 12,
-                tickvals: [0, 50, 80, 90, 100, Math.round(zmax)] }
+    type: "heatmap", x: jam, y: rute.map(r => "Rute " + r), z, zmin: 0, zmax: HEATMAP_MAKS, colorscale: skala,
+    xgap: 2, ygap: 2, customdata: info, hoverongaps: false,
+    ...(teks ? { text: teks, texttemplate: "%{text}", textfont: { size: 10 } } : {}),
+    hovertemplate: "<b>%{y} · %{x}</b><br>%{customdata}<extra></extra>",
+    colorbar: { title: { text: "LF", side: "top" }, len: Math.min(1, 300 / tinggi), y: 1, yanchor: "top", thickness: 12,
+                tickvals: [0, 50, 80, 90, 100, HEATMAP_MAKS], ticktext: ["0%", "50%", "80%", "90%", "100%", "≥" + HEATMAP_MAKS + "%"] }
   }], {
-    margin: { t: 10, r: 10, b: 40, l: 70 }, xaxis: { type: "category", side: "bottom" }, yaxis: { type: "category" },
+    height: tinggi, margin: { t: 10, r: 10, b: 40, l: 10 },
+    xaxis: { type: "category", side: "bottom" },
+    // rute terpadat di atas; semua nama rute ditampilkan (tidak dilewati)
+    yaxis: { type: "category", automargin: true, autorange: "reversed",
+             tickmode: "array", tickvals: rute.map(r => "Rute " + r), tickfont: { size: rute.length <= 30 ? 12 : 10 } },
     plot_bgcolor: "#fff", paper_bgcolor: "#fff"
   }, { responsive: true, displayModeBar: false });
-  // klik kotak -> buka rute itu di halaman detail
-  $("grafikHeatmap").on("plotly_click", ev => {
-    const pt = ev.points[0]; const r = String(pt.y).replace(/^Rute /, "");
-    const c = sel[r + "|" + pt.x]; location.href = `index.html?rute=${encodeURIComponent(r)}${c ? "&trip=" + encodeURIComponent(c.trip) : ""}`;
-  });
+
+  if (!heatmapSiap) {
+    heatmapSiap = true;
+    // klik kotak -> buka rute itu di halaman detail
+    $("grafikHeatmap").on("plotly_click", ev => {
+      const pt = ev.points[0]; const r = String(pt.y).replace(/^Rute /, "");
+      const c = heatmapSel[r + "|" + pt.x];
+      location.href = `index.html?rute=${encodeURIComponent(r)}${c ? "&trip=" + encodeURIComponent(c.trip) : ""}`;
+    });
+    tb.addEventListener("click", () => { heatmapSemua = !heatmapSemua; gambarHeatmap(); });
+  }
 }
 
 // ---------- Tabel ----------
